@@ -141,9 +141,16 @@ impl Screen for NewOrLoad {
                     .map_or(vm.new_game.module.as_str(), |save| save.module.as_str()),
             )),
             "LBL_TIMEPLAYED" => cheats(self.save(vm)),
-            "LBL_PM1" | "LBL_PM2" | "LBL_PM3" | "LBL_PCNAME" | "CB_CLOUDSAVE" | "BTN_FILTER" => {
-                hidden()
-            }
+            "BTN_FILTER" if self.host => hidden(),
+            "BTN_FILTER" => ControlState {
+                text: Some(strings::bytes(if vm.importing {
+                    strings::IMPORTING
+                } else {
+                    strings::IMPORT_SAVES
+                })),
+                ..enabled(!vm.importing)
+            },
+            "LBL_PM1" | "LBL_PM2" | "LBL_PM3" | "LBL_PCNAME" | "CB_CLOUDSAVE" => hidden(),
             "BTN_DELETE" if self.host => text(format!("{} {}", strings::SEATS, self.seats)),
             "BTN_DELETE" => ControlState {
                 text: Some(strings::bytes(strings::DELETE)),
@@ -164,6 +171,7 @@ impl Screen for NewOrLoad {
                     self.pointed = 0;
                 }
             }
+            "BTN_FILTER" if !self.host && !vm.importing => out.push(Intent::ImportOriginalSaves),
             "BTN_SAVELOAD" => self.start(vm, out),
             "BTN_BACK" => out.push(Intent::Close),
             _ => {}

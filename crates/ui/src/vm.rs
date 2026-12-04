@@ -1882,6 +1882,8 @@ pub struct ViewModel {
     pub session: SessionView,
     /// The saved games found, the latest first.
     pub saves: Vec<SaveView>,
+    /// The original saves are being imported (`Intent::ImportOriginalSaves`).
+    pub importing: bool,
     /// The screens of the UI catalogue and their stories, for the catalogue's
     /// own list (`screens::catalogue_list`).
     pub catalogue: Vec<CatalogueScreen>,
