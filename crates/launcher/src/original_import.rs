@@ -344,6 +344,14 @@ fn story(folder: &Path, upgrades: &Upgrades) -> Result<(Story, String, Vec<Strin
         companion.npc = Some(number);
         companion.template = template.to_string();
         companion.member = members.contains(&number);
+        if companion.member {
+            let at = |label: &str| creature.float(label).unwrap_or(0.0);
+            let position = [at("XPosition"), at("YPosition"), at("ZPosition")];
+            if position != [0.0; 3] {
+                let facing = at("YOrientation").atan2(at("XOrientation")).to_degrees();
+                companion.place = Some((position, facing));
+            }
+        }
         companion.influence = influence
             .get(usize::from(number))
             .map(|&value| u8::try_from(value.clamp(0, 100)).unwrap_or(50));
