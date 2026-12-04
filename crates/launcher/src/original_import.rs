@@ -429,10 +429,12 @@ struct SavedObject {
     flags: Vec<(u32, bool)>,
     numbers: Vec<(u32, i32)>,
     taken: bool,
+    /// What a container holds (`HasInventory`); none for the rest.
+    contents: Option<Vec<StoryItem>>,
 }
 
 /// The objects of one kind in a saved module's GIT (`list`).
-fn saved_objects(git: &GffStruct, list: &str, position: [&str; 3]) -> Vec<SavedObject> {
+fn saved_objects(git: &GffStruct, list: &str, position: [&str; 3], upgrades: &Upgrades) -> Vec<SavedObject> {
     git.list(list)
         .iter()
         .map(|s| {
@@ -464,6 +466,8 @@ fn saved_objects(git: &GffStruct, list: &str, position: [&str; 3]) -> Vec<SavedO
                 flags,
                 numbers,
                 taken: false,
+                contents: (int(s, "HasInventory") != 0)
+                    .then(|| s.list("ItemList").iter().filter_map(|i| item(i, None, upgrades)).collect()),
             }
         })
         .collect()
@@ -472,12 +476,16 @@ fn saved_objects(git: &GffStruct, list: &str, position: [&str; 3]) -> Vec<SavedO
 /// What a visited module kept: each placement is matched by tag, nearest
 /// first, among the saved objects of its kind; one not found, or dead, is
 /// destroyed.
-fn visited_module(placed: &[std::sync::Arc<sim::module::ObjectData>], git: &GffStruct) -> StoryModule {
+fn visited_module(
+    placed: &[std::sync::Arc<sim::module::ObjectData>],
+    git: &GffStruct,
+    upgrades: &Upgrades,
+) -> StoryModule {
     use saves::story::{OriginKey, StoryPlacement};
     use sim::module::ObjectKind;
-    let mut creatures = saved_objects(git, "Creature List", ["XPosition", "YPosition", "ZPosition"]);
-    let mut doors = saved_objects(git, "Door List", ["X", "Y", "Z"]);
-    let mut placeables = saved_objects(git, "Placeable List", ["X", "Y", "Z"]);
+    let mut creatures = saved_objects(git, "Creature List", ["XPosition", "YPosition", "ZPosition"], upgrades);
+    let mut doors = saved_objects(git, "Door List", ["X", "Y", "Z"], upgrades);
+    let mut placeables = saved_objects(git, "Placeable List", ["X", "Y", "Z"], upgrades);
     let mut kept = StoryModule {
         spawns_ran: true,
         ..StoryModule::default()
@@ -533,6 +541,9 @@ fn visited_module(placed: &[std::sync::Arc<sim::module::ObjectData>], git: &GffS
         for &(index, value) in &found.numbers {
             kept.locals.push((key.clone(), 1, index, value));
         }
+        if let Some(items) = found.contents.take() {
+            kept.contents.push((key.clone(), items));
+        }
     }
     kept
 }
@@ -587,32 +598,39 @@ pub(crate) fn import(discovery: &vfs::Discovery, folder: &Path, root: Option<&Pa
                 continue;
             }
         };
-        let kept = visited_module(&placed, &git);
+        let kept = visited_module(&placed, &git, &upgrades);
         let open = kept.doors.iter().filter(|(_, state, _)| *state != 0).count();
         notes.push(format!(
-            "{module}: {} placements, {} gone or dead, {} doors open, {} story flags",
+            "{module}: {} placements, {} gone or dead, {} doors open, {} story flags, {} containers",
             kept.roster.len(),
             kept.destroyed.len(),
             open,
-            kept.locals.len()
+            kept.locals.len(),
+            kept.contents.len()
         ));
         story.visited.insert(module, kept);
     }
     let level = installer.prepare_one(&story.place.module, None)?.plan.level;
     let search = ItemSearch::new(&installer);
     let items = |template: &str| search.facts(template);
-    let unknown = story.items.values().flatten().any(|item| items(&item.template).is_none());
-    if unknown {
+    // every item the story holds: the party's and the containers'
+    fn all(story: &mut Story) -> impl Iterator<Item = &mut StoryItem> {
+        let held = story.visited.values_mut().flat_map(|kept| kept.contents.iter_mut().flat_map(|(_, items)| items));
+        story.items.values_mut().flatten().chain(held)
+    }
+    let mut known: BTreeMap<String, bool> = BTreeMap::new();
+    let mut is_known = |template: &str| *known.entry(template.to_string()).or_insert_with(|| items(template).is_some());
+    if all(&mut story).any(|item| !is_known(&item.template)) {
         let visited: Vec<String> = story.visited.keys().cloned().collect();
         let mut renamed = 0;
         // the visited modules first, then every module
         for modules in [visited, installer.modules()] {
-            if !story.items.values().flatten().any(|item| items(&item.template).is_none()) {
+            if !all(&mut story).any(|item| !is_known(&item.template)) {
                 break;
             }
             let by_tag = templates_by_tag(&installer, &modules);
-            for item in story.items.values_mut().flatten() {
-                if items(&item.template).is_none() {
+            for item in all(&mut story) {
+                if !is_known(&item.template) {
                     if let Some(template) = by_tag.get(&item.template) {
                         item.template = template.clone();
                         renamed += 1;
