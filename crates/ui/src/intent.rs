@@ -382,6 +382,8 @@ pub enum Intent {
     },
     /// Delete the save with this id.
     DeleteSave(String),
+    /// Import the original KOTOR II saves not imported yet.
+    ImportOriginalSaves,
     /// The party fallen (I30 P13): the host loads its latest save, for
     /// every seat.
     ReloadLatest,

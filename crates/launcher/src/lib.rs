@@ -22,7 +22,6 @@ mod cli_play;
 mod cli_profile;
 mod commands_verb;
 mod headless_net;
-mod original_import;
 mod installs_report;
 mod levels;
 mod lighting_verbs;
@@ -246,12 +245,17 @@ enum Command {
     /// Find the KOTOR 1, TSL and Jedi Academy installs and report them.
     Games,
     /// Make a save of the original KOTOR II (its save folder, such as
-    /// `saves\000013 - Game12`) into a kjk save. The new save is written
-    /// into kjk's saves folder, or into `--saves`. The original save is
+    /// `saves\000013 - Game12`) into a kjk save, or with `--all` every one
+    /// not imported yet or saved again since. The new saves are written
+    /// into kjk's saves folder, or into `--saves`. The original saves are
     /// only read.
     ImportOriginal {
         /// The original save's folder
-        save: std::path::PathBuf,
+        #[arg(required_unless_present = "all")]
+        save: Option<std::path::PathBuf>,
+        /// Every original save of the KOTOR II install
+        #[arg(long)]
+        all: bool,
         /// The saves folder to write into, instead of kjk's own
         #[arg(long)]
         saves: Option<std::path::PathBuf>,
@@ -936,15 +940,34 @@ pub fn run() -> ExitCode {
             verb: AnimVerb::Audit(args),
         }) => anim_audit::cases::run(&args),
         Some(Command::Games) => games(),
-        Some(Command::ImportOriginal { save, saves }) => {
-            match original_import::import(&discover(), &save, saves.as_deref()) {
-                Ok(imported) => {
-                    for note in &imported.notes {
-                        outln!("{note}");
-                    }
-                    outln!("wrote save {} in {}", imported.id, imported.root.display());
-                    ExitCode::SUCCESS
-                }
+        Some(Command::ImportOriginal { save, all, saves }) => {
+            let discovery = discover();
+            let done = match (all, save) {
+                (true, _) => saves
+                    .clone()
+                    .or_else(kjk_game::save_view::folder)
+                    .ok_or_else(|| "no saves folder for kjk".to_string())
+                    .and_then(|root| kjk_game::original_saves::import_all(&discovery, &root))
+                    .map(|done| {
+                        for (name, id) in &done.imported {
+                            outln!("{name}: save {id}");
+                        }
+                        for (name, why) in &done.failed {
+                            outln!("{name}: not imported: {why}");
+                        }
+                        outln!("{} up to date", done.unchanged);
+                    }),
+                (false, Some(save)) => kjk_game::original_saves::import(&discovery, &save, saves.as_deref())
+                    .map(|imported| {
+                        for note in &imported.notes {
+                            outln!("{note}");
+                        }
+                        outln!("wrote save {} in {}", imported.id, imported.root.display());
+                    }),
+                (false, None) => Err("name an original save's folder, or --all".to_string()),
+            };
+            match done {
+                Ok(()) => ExitCode::SUCCESS,
                 Err(error) => {
                     eprintln!("import-original: {error}");
                     ExitCode::FAILURE

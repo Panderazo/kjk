@@ -278,7 +278,6 @@ impl<'a> ItemSearch<'a> {
 
 impl Installer {
     /// Every module of the install, by name.
-    #[cfg(feature = "probes")]
     pub fn modules(&self) -> Vec<String> {
         Resolver::modules(&self.install.index)
     }

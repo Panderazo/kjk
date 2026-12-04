@@ -198,6 +198,7 @@ mod room_queries;
 pub mod runtime;
 mod saber_flight;
 mod saber_marks;
+pub mod original_saves;
 pub mod save_view;
 pub mod scene;
 mod scene_fx;
