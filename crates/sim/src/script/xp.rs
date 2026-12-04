@@ -180,7 +180,12 @@ pub fn holder(view: &View, state: &State, who: ObjectId) -> u32 {
         .values()
         .any(|npc| npc.object == Some(who.0));
     if available {
-        PARTY
+        // one with experience of its own (an original save's) keeps it
+        if state.xp.contains_key(&who.0) {
+            who.0
+        } else {
+            PARTY
+        }
     } else {
         items::holder(view, &state.party, who)
     }
@@ -416,6 +421,17 @@ impl State {
     /// The party gains `amount`, every player told.
     pub(crate) fn reward(&mut self, amount: i32, notices: &mut Vec<(Option<ObjectId>, Notice)>) {
         let gained = self.give_xp(PARTY, amount);
+        // and the members with experience of their own
+        let members: Vec<u32> = self
+            .party
+            .members
+            .iter()
+            .filter_map(|npc| self.party.available.get(npc)?.object)
+            .filter(|id| self.xp.contains_key(id))
+            .collect();
+        for id in members {
+            self.give_xp(id, gained);
+        }
         if gained != 0 {
             notices.push((None, Notice::Experience(gained)));
         }
