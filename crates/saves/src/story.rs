@@ -340,6 +340,8 @@ pub struct StoryModule {
     /// The locals of an object not destroyed: its object, 0 for booleans or
     /// 1 for numbers, the index and the value.
     pub locals: Vec<(OriginKey, u8, u32, i32)>,
+    /// What each container named holds; one not named keeps its template's.
+    pub contents: Vec<(OriginKey, Vec<StoryItem>)>,
 }
 
 impl Story {

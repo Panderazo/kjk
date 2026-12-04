@@ -501,6 +501,7 @@ pub fn left_at_start(save: &Save) -> Vec<&'static str> {
         subscreen: _,
         hints: _,
         credits_started: _,
+        waiting_locals: _,
     } = &save.script;
     check!("script", save.script, blank;
         numbers, booleans, strings, places, unescapable, left, locals, pending,
@@ -515,7 +516,7 @@ pub fn left_at_start(save: &Save) -> Vec<&'static str> {
         perception, stealth_xp, stealth_loss, pazaak, pazaak_won, components,
         chemicals, hoards, beats, transit, movies, movie_runs, no_clicks_until,
         keep_stealth, summary_owed, return_button, encounters, encounter_creatures, floor,
-        cost_multipliers, button_mash, subscreen, hints, credits_started,
+        cost_multipliers, button_mash, subscreen, hints, credits_started, waiting_locals,
     );
     out
 }

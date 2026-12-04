@@ -151,6 +151,10 @@ pub struct State {
     pub left: BTreeMap<String, Left>,
     /// Objects' locals: (object, 0 for booleans or 1 for numbers, index).
     pub locals: BTreeMap<(u32, u8, i32), i32>,
+    /// Locals of a left module's creatures a story restore had no creature
+    /// for, by module: (placement number, kind, index, value), given to the
+    /// creatures placed there on the next arrival (`reconciled_with`).
+    pub waiting_locals: BTreeMap<String, Vec<(u32, u8, i32, i32)>>,
     pub pending: Vec<Pending>,
     pub delayed: Vec<Delayed>,
     /// The next `Delayed::order`.
@@ -1175,6 +1179,17 @@ impl State {
         out.u8(self.hints.gameplay);
         self.hints.story.iter().for_each(|row| out.u8(*row));
         out.u8(u8::from(self.credits_started));
+        out.u32(self.waiting_locals.len() as u32);
+        for (module, locals) in &self.waiting_locals {
+            out.string(module);
+            out.u32(locals.len() as u32);
+            for (number, kind, index, value) in locals {
+                out.u32(*number);
+                out.u8(*kind);
+                out.u32(*index as u32);
+                out.u32(*value as u32);
+            }
+        }
     }
 
     /// An item template's facts in play (`inventory::facts_in_play`).
@@ -1531,6 +1546,17 @@ impl State {
         }
         if input.since(crate::since::save::FIX_MANAAN_BUGS) {
             state.credits_started = input.u8()? != 0;
+        }
+        if input.since(crate::since::save::LEFT_AREA_FACTS) {
+            for _ in 0..input.u32()? {
+                let module = input.string()?;
+                let mut locals = Vec::new();
+                for _ in 0..input.u32()? {
+                    let (number, kind) = (input.u32()?, input.u8()?);
+                    locals.push((number, kind, input.u32()? as i32, input.u32()? as i32));
+                }
+                state.waiting_locals.insert(module, locals);
+            }
         }
         Ok(state)
     }

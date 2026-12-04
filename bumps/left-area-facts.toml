@@ -1,0 +1,5 @@
+[formats]
+save = "the scripts' state keeps the locals of a left module's creatures that wait for the creatures placed on the next arrival (`State::waiting_locals`)."
+
+[migrations]
+save = "old saves read `waiting_locals` empty: no locals wait"

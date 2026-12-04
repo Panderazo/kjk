@@ -2708,6 +2708,14 @@ impl SimWorld {
             let book = self.world.resource::<super::RuleBookRes>().0.clone();
             let state = &mut self.world.resource_mut::<Scripts>().into_inner().state;
             let balanced = come_alive(state, library, &placed, &book);
+            let waiting = level
+                .module()
+                .and_then(|module| state.waiting_locals.remove(&script::key(&module.name)));
+            for (number, kind, index, value) in waiting.unwrap_or_default() {
+                if let Some((_, id, _)) = added.iter().find(|(at, _, _)| *at == number) {
+                    state.locals.insert((*id, kind, index), value);
+                }
+            }
             self.balance(balanced);
         }
         self.world.resource_mut::<super::Module>().reconciled = Some(report);
