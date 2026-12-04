@@ -22,6 +22,7 @@ mod cli_play;
 mod cli_profile;
 mod commands_verb;
 mod headless_net;
+mod original_import;
 mod installs_report;
 mod levels;
 mod lighting_verbs;
@@ -244,6 +245,17 @@ fn parse_size(text: &str) -> Result<(u32, u32), String> {
 enum Command {
     /// Find the KOTOR 1, TSL and Jedi Academy installs and report them.
     Games,
+    /// Make a save of the original KOTOR II (its save folder, such as
+    /// `saves\000013 - Game12`) into a kjk save. The new save is written
+    /// into kjk's saves folder, or into `--saves`. The original save is
+    /// only read.
+    ImportOriginal {
+        /// The original save's folder
+        save: std::path::PathBuf,
+        /// The saves folder to write into, instead of kjk's own
+        #[arg(long)]
+        saves: Option<std::path::PathBuf>,
+    },
     /// The game folders kjk finds and whether ffmpeg is there, for the
     /// launcher. Opens no window and writes nothing.
     Installs {
@@ -924,6 +936,21 @@ pub fn run() -> ExitCode {
             verb: AnimVerb::Audit(args),
         }) => anim_audit::cases::run(&args),
         Some(Command::Games) => games(),
+        Some(Command::ImportOriginal { save, saves }) => {
+            match original_import::import(&discover(), &save, saves.as_deref()) {
+                Ok(imported) => {
+                    for note in &imported.notes {
+                        outln!("{note}");
+                    }
+                    outln!("wrote save {} in {}", imported.id, imported.root.display());
+                    ExitCode::SUCCESS
+                }
+                Err(error) => {
+                    eprintln!("import-original: {error}");
+                    ExitCode::FAILURE
+                }
+            }
+        }
         Some(Command::Installs { json, check }) => installs_report::run(json, check),
         Some(Command::Mod { cmd }) => cli_mod::run(cmd),
         Some(Command::Profile { cmd }) => cli_profile::run(cmd),
