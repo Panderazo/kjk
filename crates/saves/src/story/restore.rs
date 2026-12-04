@@ -531,9 +531,13 @@ impl Restore<'_> {
 
     /// Companion `character` made in the module as play makes one
     /// (`Spawned`), following the first seat in the player's faction, the
-    /// `k`-th of `n` around behind the leader; its id.
+    /// `k`-th of `n` around behind the leader, or where the story put it;
+    /// its id.
     fn member(&mut self, character: &StoryCharacter, sheet: Sheet, (k, n): (usize, usize)) -> u32 {
-        let (leader, yaw) = self.leader_at().unwrap_or(([0.0; 3], 0.0));
+        let (leader, mut yaw) = self.leader_at().unwrap_or(([0.0; 3], 0.0));
+        if let Some((_, facing)) = character.place {
+            yaw = facing;
+        }
         let id = self.next_id();
         let index = (self.level.placed().len() + self.snapshot.spawned.len()) as u32;
         Arc::make_mut(&mut self.snapshot.spawned).push(Spawned {
@@ -545,7 +549,10 @@ impl Restore<'_> {
         let turn = 180.0 + (k as f32 - (n as f32 - 1.0) / 2.0) * COMPANION_APART_DEG;
         let (sin, cos) = sim::math::sin_cos_deg(yaw + turn);
         let reach = COMPANION_M / UNIT;
-        let origin = [leader[0] + cos * reach, leader[1] + sin * reach, leader[2]];
+        let origin = match character.place {
+            Some((at, _)) => sim::math::scale(at, 1.0 / UNIT),
+            None => [leader[0] + cos * reach, leader[1] + sin * reach, leader[2]],
+        };
         let mut fighter = Self::fighter(&sheet, character);
         fighter.mind.leader = Some(Seat(0));
         fighter.faction = Some(factions::PLAYER);
@@ -828,7 +835,18 @@ impl Restore<'_> {
             std::mem::take(&mut self.snapshot.entities)
                 .into_iter()
                 .partition(|entity| party.contains(&entity.id.0));
+        let own_place: Vec<u32> = self
+            .members
+            .iter()
+            .filter(|(_, template)| {
+                (self.story.party.iter()).any(|c| c.template == *template && c.place.is_some())
+            })
+            .map(|(id, _)| *id)
+            .collect();
         for entity in &mut moved {
+            if own_place.contains(&entity.id.0) {
+                continue;
+            }
             let Some(player) = entity.player.as_mut() else {
                 continue;
             };
