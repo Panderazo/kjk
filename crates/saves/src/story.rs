@@ -162,6 +162,9 @@ pub struct StoryCharacter {
     /// Good and evil, 0 (dark) to 100 (light).
     pub alignment: u8,
     pub xp: i32,
+    /// Where a companion in the party stands (metres) and faces (degrees),
+    /// when the story keeps it; none puts it behind the leader.
+    pub place: Option<([f32; 3], f32)>,
 }
 
 /// An item held: its template, and where and how.
