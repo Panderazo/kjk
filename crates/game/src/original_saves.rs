@@ -14,8 +14,7 @@ use saves::story::{StoryCharacter, StoryItem, StoryModule};
 use saves::{Formats, Meta, Story};
 use sim::Save;
 
-use crate::levels::Installers;
-use kjk_game::lifecycle::ItemSearch;
+use crate::lifecycle::{Installer, ItemSearch};
 
 /// KOTOR II's companions by party number, as kjk's party screens list them.
 const COMPANIONS: &[(u8, &str)] = &[
@@ -34,7 +33,7 @@ const COMPANIONS: &[(u8, &str)] = &[
 ];
 
 /// What the import read and what it could not carry, for the report.
-pub(crate) struct Imported {
+pub struct Imported {
     pub id: String,
     pub root: PathBuf,
     pub notes: Vec<String>,
@@ -550,7 +549,7 @@ fn visited_module(
 
 /// The item templates of the install and of `modules`' own archives, by
 /// their tag: what names an item whose tag is not its template's name.
-fn templates_by_tag(installer: &kjk_game::lifecycle::Installer, modules: &[String]) -> BTreeMap<String, String> {
+fn templates_by_tag(installer: &Installer, modules: &[String]) -> BTreeMap<String, String> {
     let mut by_tag = BTreeMap::new();
     for module in modules {
         let Ok(resolver) = installer.resolver(module) else {
@@ -574,9 +573,18 @@ fn templates_by_tag(installer: &kjk_game::lifecycle::Installer, modules: &[Strin
 
 /// Imports the original save in `folder` as a kjk save in `root` (kjk's
 /// saves folder when none), under the next free number.
-pub(crate) fn import(discovery: &vfs::Discovery, folder: &Path, root: Option<&Path>) -> Result<Imported, String> {
-    let mut installers = Installers::default();
-    let installer = installers.get(discovery, "tsl")?;
+pub fn import(discovery: &vfs::Discovery, folder: &Path, root: Option<&Path>) -> Result<Imported, String> {
+    import_with(&installer(discovery)?, folder, root, None)
+}
+
+/// KOTOR II's installer, for `import_with`.
+pub fn installer(discovery: &vfs::Discovery) -> Result<Installer, String> {
+    let anims = std::sync::Arc::new(crate::stage::anims(discovery).0);
+    Installer::new(discovery, vfs::Game::Kotor2, anims)
+}
+
+/// The same with `installer`, written as save `slot` when one is named.
+pub fn import_with(installer: &Installer, folder: &Path, root: Option<&Path>, slot: Option<&str>) -> Result<Imported, String> {
     let nfo = gff(&read(&folder.join("savenfo.res"))?, "savenfo.res")?;
     let resolver = installer.resolver(&text(nfo.get("LASTMODULE")).to_ascii_lowercase())?;
     let upgrades = Upgrades(resolver.read("upgrade", ResType::TWO_DA).and_then(|bytes| TwoDa::parse(&bytes).ok()));
@@ -696,7 +704,76 @@ pub(crate) fn import(discovery: &vfs::Discovery, folder: &Path, root: Option<&Pa
         None => saves::folder(|var| std::env::var(var).ok()).ok_or("no saves folder for kjk")?,
     };
     std::fs::create_dir_all(&root).map_err(|error| format!("{}: {error}", root.display()))?;
-    let id = saves::write_encoded(&root, None, &save.encode(), &meta, Some(&written))?;
+    let id = saves::write_encoded(&root, slot, &save.encode(), &meta, Some(&written))?;
     notes.extend(lost.into_iter().map(|line| format!("not brought back: {line}")));
     Ok(Imported { id, root, notes })
+}
+
+/// The file in the saves folder that remembers each original save imported:
+/// its folder's name, when its SAVEGAME.sav was written, and the save made.
+const IMPORTED: &str = "imported.json";
+
+#[derive(Default, serde::Serialize, serde::Deserialize)]
+struct Remembered {
+    saves: BTreeMap<String, (u64, String)>,
+}
+
+/// What `import_all` did: the saves made or made again (original folder,
+/// save id), those that failed and why, and how many were up to date.
+#[derive(Debug, Default)]
+pub struct ImportedAll {
+    pub imported: Vec<(String, String)>,
+    pub failed: Vec<(String, String)>,
+    pub unchanged: usize,
+}
+
+/// Every original KOTOR II save imported into `root` that is not yet, or
+/// was saved again since; one imported before is written over its own save.
+pub fn import_all(discovery: &vfs::Discovery, root: &Path) -> Result<ImportedAll, String> {
+    let kotor2 = discovery.get(vfs::Game::Kotor2).ok_or("KOTOR II is not installed")?;
+    let originals = kotor2.root.join("saves");
+    let mut folders: Vec<PathBuf> = std::fs::read_dir(&originals)
+        .map_err(|error| format!("{}: {error}", originals.display()))?
+        .filter_map(|entry| Some(entry.ok()?.path()))
+        .filter(|path| path.join("SAVEGAME.sav").is_file())
+        .collect();
+    folders.sort();
+    let list = root.join(IMPORTED);
+    let mut remembered: Remembered = std::fs::read_to_string(&list)
+        .ok()
+        .and_then(|text| serde_json::from_str(&text).ok())
+        .unwrap_or_default();
+    let mut done = ImportedAll::default();
+    let mut installer = None;
+    for folder in folders {
+        let name = folder.file_name().map_or_else(String::new, |n| n.to_string_lossy().into_owned());
+        let written = std::fs::metadata(folder.join("SAVEGAME.sav"))
+            .and_then(|meta| meta.modified())
+            .ok()
+            .and_then(|when| when.duration_since(std::time::UNIX_EPOCH).ok())
+            .map_or(0, |since| since.as_secs());
+        let before = remembered.saves.get(&name).cloned();
+        if let Some((at, id)) = &before
+            && *at == written
+            && root.join(id).is_dir()
+        {
+            done.unchanged += 1;
+            continue;
+        }
+        if installer.is_none() {
+            installer = Some(self::installer(discovery)?);
+        }
+        let installer = installer.as_ref().expect("made above");
+        let slot = before.map(|(_, id)| id).filter(|id| root.join(id).is_dir());
+        match import_with(installer, &folder, Some(root), slot.as_deref()) {
+            Ok(imported) => {
+                remembered.saves.insert(name.clone(), (written, imported.id.clone()));
+                done.imported.push((name, imported.id));
+                let text = serde_json::to_string_pretty(&remembered).map_err(|error| error.to_string())?;
+                std::fs::write(&list, text).map_err(|error| format!("{}: {error}", list.display()))?;
+            }
+            Err(why) => done.failed.push((name, why)),
+        }
+    }
+    Ok(done)
 }
