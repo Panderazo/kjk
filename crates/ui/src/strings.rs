@@ -664,6 +664,8 @@ pub const DONE: &str = "Done";
 pub const DELETE_ONE_SAVE: &str = "Delete the selected saved game?";
 /// `{count}` is how many.
 pub const DELETE_SAVES: &str = "Delete the {count} selected saved games?";
+pub const IMPORT_SAVES: &str = "Import original saves";
+pub const IMPORTING: &str = "Importing...";
 /// The loading screen's hint line while a new area waits for its shaders to
 /// compile for more than a second.
 pub const PREPARING_SHADERS: &str = "Preparing shaders. This takes longer the first time.";

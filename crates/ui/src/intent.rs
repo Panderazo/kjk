@@ -420,6 +420,8 @@ pub enum Intent {
     BookmarkSave(String, bool),
     /// Give the save with this id (the first) this name (the second).
     RenameSave(String, String),
+    /// Import the original KOTOR II saves not imported yet.
+    ImportOriginalSaves,
     /// The party fallen (I30 P13): the host loads its latest save, for
     /// every seat.
     ReloadLatest,
