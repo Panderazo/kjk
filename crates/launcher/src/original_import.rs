@@ -1,0 +1,592 @@
+//! `kjk import-original`: a save of the original KOTOR II as a kjk save.
+//! The original save's files fill a story (`saves::Story`), which is
+//! restored in its module (`Story::restore`) and written as a save. The
+//! original save is only read.
+
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+
+use fmt_odyssey::erf::Erf;
+use fmt_odyssey::gff::{Gff, GffStruct, GffValue};
+use fmt_odyssey::twoda::TwoDa;
+use fmt_odyssey::ResType;
+use saves::story::{StoryCharacter, StoryItem, StoryModule};
+use saves::{Formats, Meta, Story};
+use sim::Save;
+
+use crate::levels::Installers;
+use kjk_game::lifecycle::ItemSearch;
+
+/// KOTOR II's companions by party number, as kjk's party screens list them.
+const COMPANIONS: &[(u8, &str)] = &[
+    (0, "p_atton"),
+    (1, "p_baodur"),
+    (2, "p_mand"),
+    (3, "p_g0t0"),
+    (4, "p_handmaiden"),
+    (5, "p_hk47"),
+    (6, "p_kreia"),
+    (7, "p_mira"),
+    (8, "p_t3m4"),
+    (9, "p_visas"),
+    (10, "p_hanharr"),
+    (11, "p_disciple"),
+];
+
+/// What the import read and what it could not carry, for the report.
+pub(crate) struct Imported {
+    pub id: String,
+    pub root: PathBuf,
+    pub notes: Vec<String>,
+}
+
+fn read(path: &Path) -> Result<Vec<u8>, String> {
+    std::fs::read(path).map_err(|error| format!("{}: {error}", path.display()))
+}
+
+fn gff(bytes: &[u8], what: &str) -> Result<GffStruct, String> {
+    Gff::parse(bytes).map(|gff| gff.root).map_err(|error| format!("{what}: {error}"))
+}
+
+fn text(value: Option<&GffValue>) -> String {
+    match value {
+        Some(GffValue::String(bytes) | GffValue::ResRef(bytes)) => String::from_utf8_lossy(bytes).into_owned(),
+        Some(GffValue::LocString(loc)) => loc
+            .strings
+            .first()
+            .map(|(_, bytes)| String::from_utf8_lossy(bytes).into_owned())
+            .unwrap_or_default(),
+        _ => String::new(),
+    }
+}
+
+fn int(s: &GffStruct, label: &str) -> i64 {
+    s.int(label).unwrap_or(0)
+}
+
+/// The resources of an archive's bytes, by lowercase name and type.
+fn entries(bytes: &[u8], what: &str) -> Result<Vec<(String, ResType, Vec<u8>)>, String> {
+    let erf = Erf::parse(bytes).map_err(|error| format!("{what}: {error}"))?;
+    Ok(erf
+        .entries
+        .iter()
+        .filter_map(|entry| {
+            let (start, size) = (entry.offset as usize, entry.size as usize);
+            let data = bytes.get(start..start + size)?.to_vec();
+            Some((entry.resref.to_ascii_lowercase(), entry.restype, data))
+        })
+        .collect())
+}
+
+/// The story's globals: numbers (one signed byte each, in `CatNumber`'s
+/// order) and booleans (one bit each, the highest bit first).
+fn globals(root: &GffStruct) -> (BTreeMap<String, i32>, BTreeMap<String, bool>, BTreeMap<String, String>) {
+    let names = |label: &str| -> Vec<String> {
+        root.list(label).iter().map(|entry| text(entry.get("Name"))).collect()
+    };
+    let mut numbers = BTreeMap::new();
+    let raw = |label: &str| match root.get(label) {
+        Some(GffValue::Void(bytes)) => Some(bytes.as_slice()),
+        _ => None,
+    };
+    if let Some(values) = raw("ValNumber") {
+        for (name, value) in names("CatNumber").into_iter().zip(values) {
+            numbers.insert(name, i32::from(*value as i8));
+        }
+    }
+    let mut booleans = BTreeMap::new();
+    if let Some(bits) = raw("ValBoolean") {
+        for (i, name) in names("CatBoolean").into_iter().enumerate() {
+            let on = bits.get(i / 8).is_some_and(|byte| byte & (0x80 >> (i % 8)) != 0);
+            booleans.insert(name, on);
+        }
+    }
+    let mut strings = BTreeMap::new();
+    let values = root.list("ValString");
+    for (name, value) in names("CatString").into_iter().zip(values) {
+        strings.insert(name, text(value.get("String")));
+    }
+    (numbers, booleans, strings)
+}
+
+/// The template of an `upgrade.2da` row, lowercased.
+struct Upgrades(Option<TwoDa>);
+
+impl Upgrades {
+    fn template(&self, row: i64) -> Option<String> {
+        let table = self.0.as_ref()?;
+        let row = usize::try_from(row).ok()?;
+        table
+            .text(row, "template")
+            .filter(|t| !t.is_empty() && t != "****")
+            .map(|t| t.to_ascii_lowercase())
+    }
+}
+
+/// An item as the story keeps it; a save's item names no template, so its
+/// tag stands for it.
+fn item(s: &GffStruct, slot: Option<u8>, upgrades: &Upgrades) -> Option<StoryItem> {
+    let template = {
+        let from = text(s.get("TemplateResRef"));
+        if from.is_empty() { text(s.get("Tag")) } else { from }
+    }
+    .to_ascii_lowercase();
+    if template.is_empty() {
+        return None;
+    }
+    let lightsaber = matches!(int(s, "BaseItem"), 8..=10);
+    let mut fitted: Vec<String> = (0..6)
+        .map(|n| upgrades.template(s.int(&format!("UpgradeSlot{n}")).unwrap_or(-1)).unwrap_or_default())
+        .collect();
+    // the colour is the template's
+    if lightsaber {
+        fitted[1].clear();
+    }
+    while fitted.last().is_some_and(String::is_empty) {
+        fitted.pop();
+    }
+    Some(StoryItem {
+        template,
+        slot,
+        stack: u16::try_from(int(s, "StackSize").max(1)).unwrap_or(1),
+        charges: u8::try_from(int(s, "Charges").clamp(0, 255)).unwrap_or(0),
+        upgrades: u32::try_from(int(s, "Upgrades").max(0)).unwrap_or(0),
+        fitted,
+        plot: s.get("Plot").map(|_| int(s, "Plot") != 0),
+        droppable: s.get("Dropable").map(|_| int(s, "Dropable") != 0),
+        identified: s.get("Identified").map(|_| int(s, "Identified") != 0),
+        non_equippable: s.get("NonEquippable").map(|_| int(s, "NonEquippable") != 0),
+    })
+}
+
+/// What a creature wears: each `Equip_ItemList` struct's id is its slot's bit.
+fn worn(creature: &GffStruct, upgrades: &Upgrades) -> Vec<StoryItem> {
+    creature
+        .list("Equip_ItemList")
+        .iter()
+        .filter_map(|s| {
+            let slot = (s.id != 0).then(|| s.id.trailing_zeros() as u8)?;
+            item(s, Some(slot), upgrades)
+        })
+        .collect()
+}
+
+/// The points a creature shows: a save counts `current` against `base`, so
+/// what the maximum adds over the base is added back.
+fn shown(c: &GffStruct, current: &str, base: &str, max: &str) -> i32 {
+    let max = int(c, max).max(0);
+    let now = int(c, current) + (max - int(c, base)).max(0);
+    i32::try_from(now.clamp(0, max)).unwrap_or(0)
+}
+
+/// A creature of the save as the story keeps a character.
+fn character(c: &GffStruct) -> StoryCharacter {
+    let byte = |label: &str| u8::try_from(int(c, label).clamp(0, 255)).unwrap_or(0);
+    let mut classes = Vec::new();
+    let mut powers = Vec::new();
+    for class in c.list("ClassList") {
+        classes.push((
+            u8::try_from(int(class, "Class")).unwrap_or(0),
+            u8::try_from(int(class, "ClassLevel")).unwrap_or(0),
+        ));
+        for power in class.list("KnownList0") {
+            if let Ok(row) = u16::try_from(int(power, "Spell")) {
+                if !powers.contains(&row) {
+                    powers.push(row);
+                }
+            }
+        }
+    }
+    let mut skills = [0u8; 8];
+    for (rank, skill) in skills.iter_mut().zip(c.list("SkillList")) {
+        *rank = u8::try_from(int(skill, "Rank").clamp(0, 255)).unwrap_or(0);
+    }
+    let feats = c
+        .list("FeatList")
+        .iter()
+        .filter_map(|feat| u16::try_from(int(feat, "Feat")).ok())
+        .collect();
+    let first = text(c.get("FirstName"));
+    let last = text(c.get("LastName"));
+    StoryCharacter {
+        name: if last.is_empty() { first } else { format!("{first} {last}") },
+        appearance: u16::try_from(int(c, "Appearance_Type")).unwrap_or(0),
+        gender: byte("Gender"),
+        portrait: u16::try_from(int(c, "PortraitId")).unwrap_or(0),
+        level: classes.iter().map(|&(_, levels)| levels).sum(),
+        classes,
+        abilities: [byte("Str"), byte("Dex"), byte("Con"), byte("Int"), byte("Wis"), byte("Cha")],
+        skills,
+        feats,
+        powers,
+        hp: shown(c, "CurrentHitPoints", "HitPoints", "MaxHitPoints").max(1) * 100,
+        fp: shown(c, "CurrentForce", "ForcePoints", "MaxForcePoints") * 100,
+        max_hp: u16::try_from(int(c, "MaxHitPoints").max(1)).unwrap_or(1),
+        max_fp: u16::try_from(int(c, "MaxForcePoints").max(int(c, "ForcePoints")).max(0)).unwrap_or(0),
+        alignment: byte("GoodEvil"),
+        xp: i32::try_from(int(c, "Experience")).unwrap_or(0),
+        ..StoryCharacter::default()
+    }
+}
+
+/// The story of the original save in `folder`, and lines about what it read.
+fn story(folder: &Path, upgrades: &Upgrades) -> Result<(Story, String, Vec<String>), String> {
+    let mut notes = Vec::new();
+    let nfo = gff(&read(&folder.join("savenfo.res"))?, "savenfo.res")?;
+    let module = text(nfo.get("LASTMODULE")).to_ascii_lowercase();
+    if module.is_empty() {
+        return Err("savenfo.res names no module".to_string());
+    }
+    let name = text(nfo.get("SAVEGAMENAME"));
+    let area = text(nfo.get("AREANAME"));
+    let globals_gff = gff(&read(&folder.join("GLOBALVARS.res"))?, "GLOBALVARS.res")?;
+    let table = gff(&read(&folder.join("PARTYTABLE.res"))?, "PARTYTABLE.res")?;
+    let archive = read(&folder.join("SAVEGAME.sav"))?;
+    let resources = entries(&archive, "SAVEGAME.sav")?;
+    let find = |name: &str, kind: ResType| {
+        resources
+            .iter()
+            .find(|(resref, restype, _)| resref == name && *restype == kind)
+            .map(|(_, _, data)| data.as_slice())
+    };
+
+    let mut story = Story {
+        schema: saves::STORY_SCHEMA,
+        game: "tsl".to_string(),
+        ..Story::default()
+    };
+
+    // The player as Module.ifo keeps it (the archive's `pc` is older).
+    story.place.module = module.clone();
+    let mut current: Option<GffStruct> = None;
+    if let Some(module_archive) = find(&module, ResType::SAV) {
+        let inner = entries(module_archive, &module)?;
+        if let Some((_, _, ifo)) = inner.iter().find(|(_, kind, _)| *kind == ResType::IFO) {
+            let ifo = gff(ifo, "Module.ifo")?;
+            if let Some(player) = ifo.list("Mod_PlayerList").first() {
+                let at = |label: &str| player.float(label).unwrap_or(0.0);
+                story.place.position = [at("XPosition"), at("YPosition"), at("ZPosition")];
+                story.place.facing = at("YOrientation").atan2(at("XOrientation")).to_degrees();
+                current = Some(player.clone());
+            }
+        }
+    } else {
+        notes.push(format!("{module}: the save has no archive of it; the player arrives at its entry"));
+    }
+
+    let (numbers, booleans, strings) = globals(&globals_gff);
+    notes.push(format!(
+        "globals: {} numbers, {} booleans, {} strings",
+        numbers.len(),
+        booleans.len(),
+        strings.len()
+    ));
+    story.globals.numbers = numbers;
+    story.globals.booleans = booleans;
+    story.globals.strings = strings;
+
+    let pc = match current {
+        Some(player) => player,
+        None => gff(find("pc", ResType::UTC).ok_or("SAVEGAME.sav has no pc")?, "pc")?,
+    };
+    let mut player = character(&pc);
+    player.seat = Some(0);
+    player.leader = true;
+    story.items.insert("player0".to_string(), worn(&pc, upgrades));
+    notes.push(format!(
+        "{}: level {} ({:?}), {} feats, {} powers, {} items worn",
+        player.name,
+        player.level,
+        player.classes,
+        player.feats.len(),
+        player.powers.len(),
+        story.items["player0"].len()
+    ));
+    story.party.push(player);
+    story.leader = "player0".to_string();
+
+    let members: Vec<u8> = table
+        .list("PT_MEMBERS")
+        .iter()
+        .filter_map(|member| u8::try_from(int(member, "PT_MEMBER_ID")).ok())
+        .collect();
+    let influence: Vec<i64> = table.list("PT_INFLUENCE").iter().map(|entry| int(entry, "PT_NPC_INFLUENCE")).collect();
+    // only those joined: a slot can hold a stand-in before that
+    let available: Vec<bool> = table
+        .list("PT_AVAIL_NPCS")
+        .iter()
+        .map(|entry| int(entry, "PT_NPC_AVAIL") != 0)
+        .collect();
+    for &(number, template) in COMPANIONS {
+        if !available.get(usize::from(number)).copied().unwrap_or(false) {
+            continue;
+        }
+        let Some(bytes) = find(&format!("availnpc{number}"), ResType::UTC) else {
+            continue;
+        };
+        let creature = gff(bytes, template)?;
+        let mut companion = character(&creature);
+        companion.npc = Some(number);
+        companion.template = template.to_string();
+        companion.member = members.contains(&number);
+        companion.influence = influence
+            .get(usize::from(number))
+            .map(|&value| u8::try_from(value.clamp(0, 100)).unwrap_or(50));
+        story
+            .items
+            .insert(format!("npc{number}"), worn(&creature, upgrades));
+        notes.push(format!(
+            "companion {} ({template}): level {}{}, influence {:?}",
+            companion.name,
+            companion.level,
+            if companion.member { ", in the party" } else { "" },
+            companion.influence
+        ));
+        story.party.push(companion);
+    }
+
+    let inventory = gff(find("inventory", ResType::RES).ok_or("SAVEGAME.sav has no inventory")?, "inventory")?;
+    let carried: Vec<StoryItem> = inventory
+        .list("ItemList")
+        .iter()
+        .filter_map(|s| item(s, None, upgrades))
+        .collect();
+    notes.push(format!("inventory: {} items", carried.len()));
+    story.items.insert("party".to_string(), carried);
+
+    story.gold = i32::try_from(int(&table, "PT_GOLD")).unwrap_or(0);
+    story.components = i32::try_from(int(&table, "PT_ITEM_COMPONEN")).unwrap_or(0);
+    story.chemicals = i32::try_from(int(&table, "PT_ITEM_CHEMICAL")).unwrap_or(0);
+    story.journal = table
+        .list("JNL_Entries")
+        .iter()
+        .map(|entry| (text(entry.get("JNL_PlotID")).to_ascii_lowercase(), i32::try_from(int(entry, "JNL_State")).unwrap_or(0)))
+        .filter(|(quest, _)| !quest.is_empty())
+        .collect();
+    notes.push(format!("journal: {} quests, gold {}", story.journal.len(), story.gold));
+    if let Some(map) = table.child("GlxyMap") {
+        let mask = |label: &str| -> Vec<u8> {
+            let bits = int(map, label);
+            (0..32u8).filter(|bit| bits & (1 << bit) != 0).collect()
+        };
+        story.galaxy.available = mask("GlxyMapPlntMsk");
+        story.galaxy.selectable = mask("GlxyMapSelectable");
+        story.galaxy.selected = u8::try_from(int(map, "GlxyMapSelPnt")).ok();
+    }
+
+    // every module saved has run its spawn scripts
+    for (resref, kind, _) in &resources {
+        if *kind == ResType::SAV {
+            story.visited.insert(
+                resref.clone(),
+                StoryModule {
+                    spawns_ran: true,
+                    ..StoryModule::default()
+                },
+            );
+        }
+    }
+    notes.push(format!(
+        "{} visited modules",
+        story.visited.len()
+    ));
+    Ok((story, format!("{name} ({area})"), notes))
+}
+
+/// An object of a saved module's GIT.
+struct SavedObject {
+    tag: String,
+    at: [f32; 3],
+    dead: bool,
+    open: u8,
+    locked: bool,
+    /// Its locals (`SWVarTable`).
+    flags: Vec<(u32, bool)>,
+    numbers: Vec<(u32, i32)>,
+    taken: bool,
+}
+
+/// The objects of one kind in a saved module's GIT (`list`).
+fn saved_objects(git: &GffStruct, list: &str, position: [&str; 3]) -> Vec<SavedObject> {
+    git.list(list)
+        .iter()
+        .map(|s| {
+            let at = |label: &str| s.float(label).unwrap_or(0.0);
+            let mut flags = Vec::new();
+            let mut numbers = Vec::new();
+            if let Some(table) = s.child("SWVarTable") {
+                for (word, entry) in table.list("BitArray").iter().enumerate() {
+                    let bits = int(entry, "Variable") as u32;
+                    for bit in 0..32u32 {
+                        if bits & (1 << bit) != 0 {
+                            flags.push((word as u32 * 32 + bit, true));
+                        }
+                    }
+                }
+                for (index, entry) in table.list("ByteArray").iter().enumerate() {
+                    let value = int(entry, "Variable");
+                    if value != 0 {
+                        numbers.push((index as u32, i32::try_from(value).unwrap_or(0)));
+                    }
+                }
+            }
+            SavedObject {
+                tag: text(s.get("Tag")).to_ascii_lowercase(),
+                at: [at(position[0]), at(position[1]), at(position[2])],
+                dead: s.get("CurrentHitPoints").is_some() && int(s, "CurrentHitPoints") <= 0,
+                open: u8::try_from(int(s, "OpenState").clamp(0, 2)).unwrap_or(0),
+                locked: int(s, "Locked") != 0,
+                flags,
+                numbers,
+                taken: false,
+            }
+        })
+        .collect()
+}
+
+/// What a visited module kept: each placement is matched by tag, nearest
+/// first, among the saved objects of its kind; one not found, or dead, is
+/// destroyed.
+fn visited_module(placed: &[std::sync::Arc<sim::module::ObjectData>], git: &GffStruct) -> StoryModule {
+    use saves::story::{OriginKey, StoryPlacement};
+    use sim::module::ObjectKind;
+    let mut creatures = saved_objects(git, "Creature List", ["XPosition", "YPosition", "ZPosition"]);
+    let mut doors = saved_objects(git, "Door List", ["X", "Y", "Z"]);
+    let mut placeables = saved_objects(git, "Placeable List", ["X", "Y", "Z"]);
+    let mut kept = StoryModule {
+        spawns_ran: true,
+        ..StoryModule::default()
+    };
+    for (index, object) in placed.iter().enumerate() {
+        kept.roster.push(StoryPlacement {
+            kind: object.kind.name().to_string(),
+            template: object.template.clone(),
+            tag: object.tag.clone(),
+        });
+        let saved = match object.kind {
+            ObjectKind::Creature => &mut creatures,
+            ObjectKind::Door => &mut doors,
+            ObjectKind::Placeable => &mut placeables,
+            _ => continue,
+        };
+        let key = OriginKey {
+            index: index as u32,
+            template: object.template.clone(),
+            kind: object.kind.name().to_string(),
+            tag: object.tag.clone(),
+        };
+        let distance = |at: [f32; 3]| {
+            let d = [at[0] - object.position[0], at[1] - object.position[1], at[2] - object.position[2]];
+            d[0] * d[0] + d[1] * d[1] + d[2] * d[2]
+        };
+        let found = saved
+            .iter_mut()
+            .filter(|candidate| !candidate.taken && candidate.tag == object.tag)
+            .min_by(|a, b| distance(a.at).total_cmp(&distance(b.at)));
+        let Some(found) = found else {
+            kept.destroyed.push(key);
+            continue;
+        };
+        found.taken = true;
+        if found.dead {
+            kept.destroyed.push(key);
+            continue;
+        }
+        if object.kind == ObjectKind::Door {
+            let lock = if found.locked {
+                sim::lock::LOCKED
+            } else {
+                sim::lock::UNLOCKED
+            };
+            kept.doors.push((key.clone(), found.open, lock));
+        } else if object.kind == ObjectKind::Placeable && !found.locked {
+            kept.doors.push((key.clone(), 0, sim::lock::UNLOCKED));
+        }
+        for &(index, on) in &found.flags {
+            kept.locals.push((key.clone(), 0, index, i32::from(on)));
+        }
+        for &(index, value) in &found.numbers {
+            kept.locals.push((key.clone(), 1, index, value));
+        }
+    }
+    kept
+}
+
+/// Imports the original save in `folder` as a kjk save in `root` (kjk's
+/// saves folder when none), under the next free number.
+pub(crate) fn import(discovery: &vfs::Discovery, folder: &Path, root: Option<&Path>) -> Result<Imported, String> {
+    let mut installers = Installers::default();
+    let installer = installers.get(discovery, "tsl")?;
+    let nfo = gff(&read(&folder.join("savenfo.res"))?, "savenfo.res")?;
+    let resolver = installer.resolver(&text(nfo.get("LASTMODULE")).to_ascii_lowercase())?;
+    let upgrades = Upgrades(resolver.read("upgrade", ResType::TWO_DA).and_then(|bytes| TwoDa::parse(&bytes).ok()));
+    let (mut story, title, mut notes) = story(folder, &upgrades)?;
+    let archive = read(&folder.join("SAVEGAME.sav"))?;
+    for (module, kind, data) in entries(&archive, "SAVEGAME.sav")? {
+        if kind != ResType::SAV {
+            continue;
+        }
+        let inner = entries(&data, &module)?;
+        let Some((_, _, git)) = inner.iter().find(|(_, kind, _)| *kind == ResType::GIT) else {
+            continue;
+        };
+        let git = gff(git, &module)?;
+        let placed = match installer.prepare_one(&module, None) {
+            Ok(prepared) => prepared.plan.level.placed().clone(),
+            Err(error) => {
+                notes.push(format!("{module}: not planned ({error}); kept as visited only"));
+                continue;
+            }
+        };
+        let kept = visited_module(&placed, &git);
+        let open = kept.doors.iter().filter(|(_, state, _)| *state != 0).count();
+        notes.push(format!(
+            "{module}: {} placements, {} gone or dead, {} doors open, {} story flags",
+            kept.roster.len(),
+            kept.destroyed.len(),
+            open,
+            kept.locals.len()
+        ));
+        story.visited.insert(module, kept);
+    }
+    let level = installer.prepare_one(&story.place.module, None)?.plan.level;
+    let search = ItemSearch::new(&installer);
+    let items = |template: &str| search.facts(template);
+    let (mut world, lost) = story.restore(&level, 1, &items)?;
+    let save = Save {
+        hz: sim::TICK_HZ,
+        level: level.id(),
+        snapshot: world.snapshot(),
+        script: world.script_state().clone(),
+        stances: world.stance_ids(),
+        power_labels: world.power_labels(),
+        feat_labels: world.feat_labels(),
+    };
+    let written = Story::of(&save, &level);
+    let meta = Meta {
+        name: format!("Imported: {title}"),
+        module: story.place.module.clone(),
+        area: title,
+        saved: saves::now(),
+        seats: 1,
+        character: None,
+        blake3: None,
+        build: Some(env!("KJK_GIT_SHA").to_string()),
+        version: Some(env!("KJK_VERSION").to_string()),
+        game: Some("tsl".to_string()),
+        formats: Some(Formats {
+            save: sim::SAVE_FORMAT,
+            snapshot: sim::SNAPSHOT_FORMAT,
+            story: saves::STORY_SCHEMA,
+        }),
+        cheats: false,
+    };
+    let root = match root {
+        Some(root) => root.to_path_buf(),
+        None => saves::folder(|var| std::env::var(var).ok()).ok_or("no saves folder for kjk")?,
+    };
+    std::fs::create_dir_all(&root).map_err(|error| format!("{}: {error}", root.display()))?;
+    let id = saves::write_encoded(&root, None, &save.encode(), &meta, Some(&written))?;
+    notes.extend(lost.into_iter().map(|line| format!("not brought back: {line}")));
+    Ok(Imported { id, root, notes })
+}
