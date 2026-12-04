@@ -163,6 +163,10 @@ fn spawn_save_scan() -> Mutex<mpsc::Receiver<SavesLoaded>> {
     Mutex::new(rx)
 }
 
+/// The import of the original saves under way (`Intent::ImportOriginalSaves`).
+#[derive(Resource, Default)]
+struct Importing(Option<Task<Result<crate::original_saves::ImportedAll, String>>>);
+
 fn read_all_saves() -> SavesLoaded {
     let root = folder();
     let listing = root
@@ -332,15 +336,44 @@ fn poll_saves(mut commands: Commands, mut ui: ResMut<Ui>, pending: Option<ResMut
     }
 }
 
+/// The import finished: the saves read again, and what it did told.
+fn poll_import(mut ui: ResMut<Ui>, mut importing: ResMut<Importing>) {
+    let Some(task) = importing.0.as_mut() else {
+        return;
+    };
+    let Some(done) = block_on(poll_once(task)) else {
+        return;
+    };
+    importing.0 = None;
+    let ui = &mut *ui;
+    ui.vm.importing = false;
+    match done {
+        Ok(done) => {
+            for (name, why) in &done.failed {
+                warn!(target: "saves", "{name} not imported: {why}");
+            }
+            ui.vm.feedback.push(format!(
+                "Imported {} original saves ({} up to date, {} failed).",
+                done.imported.len(),
+                done.unchanged,
+                done.failed.len()
+            ));
+        }
+        Err(why) => ui.vm.feedback.push(format!("No original saves imported: {why}")),
+    }
+    refresh(ui);
+}
+
 impl Plugin for SaveViewPlugin {
     fn build(&self, app: &mut App) {
         // `SaveRequest`, `SaveOutcome` and `Autosaved` are the host's
         // (`SimHostPlugin`).
         app.init_resource::<Received>()
+            .init_resource::<Importing>()
             .add_systems(Startup, start_saves)
             .add_systems(
                 Update,
-                (poll_saves, here, act, told)
+                (poll_saves, poll_import, here, act, told)
                     .chain()
                     .in_set(Acted)
                     .after(crate::ui_view::Stepped),
@@ -400,6 +433,7 @@ fn act(
     mut pending: Option<ResMut<PendingSaves>>,
     headless: Option<Res<crate::scene::Headless>>,
     scripted: Option<Res<crate::console_view::Scripted>>,
+    mut importing: ResMut<Importing>,
     actions: Option<Res<crate::pad::Actions>>,
     world: Option<Res<WorldHere>>,
 ) {
@@ -429,6 +463,16 @@ fn act(
                 let on_screen = ui.stack.has("save");
                 if let Some(asked) = ask(slot, name, on_screen, ui) {
                     request.0 = Some(asked);
+                }
+            }
+            Intent::ImportOriginalSaves => {
+                if !ui.vm.importing {
+                    ui.vm.importing = true;
+                    let task = AsyncComputeTaskPool::get().spawn(async move {
+                        let root = folder().ok_or_else(|| "no folder for saves here".to_string())?;
+                        crate::original_saves::import_all(&crate::discover(), &root)
+                    });
+                    importing.0 = Some(task);
                 }
             }
             Intent::DeleteSave(id) => {

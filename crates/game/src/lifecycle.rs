@@ -284,6 +284,11 @@ impl Installer {
         self.install.loaded_profile()
     }
 
+    /// Every module of the install, by name.
+    pub fn modules(&self) -> Vec<String> {
+        Resolver::modules(&self.install.index)
+    }
+
     /// The installer of `game`'s install, its plans taking the import
     /// step's products when the install was imported (`kjk import`).
     pub fn new(discovery: &Discovery, game: Game, anims: Arc<AnimTable>) -> Result<Self, String> {
