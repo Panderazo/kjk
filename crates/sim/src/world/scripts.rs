@@ -2304,12 +2304,17 @@ fn show_progress(state: &State, now_ms: u64, progressed: &mut super::Progressed)
         .filter_map(|(&npc, slot)| Some((slot.object?, npc)))
         .collect();
     let unjoined_switch = state.is_object_switch();
+    let own_xp: std::collections::BTreeMap<u32, i32> = companions
+        .keys()
+        .filter_map(|id| Some((*id, *state.xp.get(id)?)))
+        .collect();
     let differs = current.xp != xp
         || current.journal != state.journal
         || current.careers != state.careers
         || current.unspent != state.unspent
         || current.companions != companions
-        || current.unjoined_switch != unjoined_switch;
+        || current.unjoined_switch != unjoined_switch
+        || current.own_xp != own_xp;
     if !expired && !differs {
         return;
     }
@@ -2332,6 +2337,7 @@ fn show_progress(state: &State, now_ms: u64, progressed: &mut super::Progressed)
         shown.unspent.clone_from(&state.unspent);
         shown.companions = companions;
         shown.unjoined_switch = unjoined_switch;
+        shown.own_xp = own_xp;
     }
 }
 
