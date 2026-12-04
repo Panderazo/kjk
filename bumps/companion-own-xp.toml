@@ -1,0 +1,7 @@
+sim = "a companion that keeps its own experience (imported from an original save) levels by it and gains what the party gains while it is a member"
+
+[formats]
+snapshot = "the shown progress keeps each companion's own experience (`Progress::own_xp`)."
+
+[migrations]
+snapshot = "old saves read `own_xp` empty: every companion shows the party's experience until the next step fills it"

@@ -2885,6 +2885,9 @@ pub struct Progress {
     /// (`State::party.available`), so the character and level-up screens know
     /// which companion column applies without tag matching.
     pub companions: std::collections::BTreeMap<u32, u8>,
+    /// The experience of each companion that keeps its own, by creature id
+    /// (`script::xp::holder`).
+    pub own_xp: std::collections::BTreeMap<u32, i32>,
 }
 
 /// A line of feedback floating over an object (`DisplayFeedBackText`: a
@@ -3157,6 +3160,11 @@ impl Progress {
             out.u32(*id);
             out.u8(*npc);
         }
+        out.u32(self.own_xp.len() as u32);
+        for (id, xp) in &self.own_xp {
+            out.u32(*id);
+            out.u32(*xp as u32);
+        }
     }
 
     fn decode(input: &mut Reader) -> Result<Progress, DecodeError> {
@@ -3227,7 +3235,19 @@ impl Progress {
                 companions.insert(id, input.u8()?);
             }
         }
+        let mut own_xp = std::collections::BTreeMap::new();
+        if input.since(crate::since::snapshot::COMPANION_OWN_XP) {
+            for _ in 0..input.u32()? {
+                let at = input.at();
+                let id = input.u32()?;
+                if own_xp.last_key_value().is_some_and(|(last, _)| *last >= id) {
+                    return Err(input.invalid("companion with its own XP", at));
+                }
+                own_xp.insert(id, input.u32()? as i32);
+            }
+        }
         Ok(Progress {
+            own_xp,
             journal,
             xp,
             careers,

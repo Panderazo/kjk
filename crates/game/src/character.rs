@@ -845,7 +845,15 @@ fn members(
                 .is_some_and(|library| {
                     library
                         .classes()
-                        .may_level(sheet.level, snapshot.progress.xp)
+                        .may_level(
+                            sheet.level,
+                            snapshot
+                                .progress
+                                .own_xp
+                                .get(&entity.id.0)
+                                .copied()
+                                .unwrap_or(snapshot.progress.xp),
+                        )
                 });
         // The seat playing it, for its portrait's icon (R10).
         let seat = (0..snapshot.seats()).map(sim::Seat).find(|seat| {
