@@ -99,10 +99,12 @@ impl Story {
         let mut state = fresh.script_state().clone();
         // The story's items the module's catalog lacks, as the lookup has
         // them: known, as an item carried out of its module is.
+        let held = self.visited.values().flat_map(|kept| kept.contents.iter().flat_map(|(_, items)| items));
         state.known = self
             .items
             .values()
             .flatten()
+            .chain(held)
             .filter(|item| {
                 level
                     .scripts()
@@ -579,8 +581,6 @@ impl Restore<'_> {
     /// Each holder's items, as the story lists them.
     fn items(&mut self) {
         let story = self.story;
-        let none = Catalog::default();
-        let catalog = self.catalog.unwrap_or(&none);
         for (label, items) in &story.items {
             let Some(&holder) = self.holders.get(label) else {
                 self.lost.push(format!(
@@ -589,6 +589,15 @@ impl Restore<'_> {
                 ));
                 continue;
             };
+            self.give(label, holder, items);
+        }
+    }
+
+    /// `items` made for `holder` (`label` in a line for one it cannot make).
+    fn give(&mut self, label: &str, holder: u32, items: &[super::StoryItem]) {
+        let none = Catalog::default();
+        let catalog = self.catalog.unwrap_or(&none);
+        {
             for item in items {
                 let made = self.state.restore_item_unstacked(
                     catalog,
@@ -692,6 +701,17 @@ impl Restore<'_> {
             let id = self.snapshot.entities[at].id.0;
             self.state.locals.insert((id, *kind, index), *value);
         }
+        for (key, items) in &kept.contents {
+            let Some(at) = self.placement(key, moved) else {
+                self.unmatched(module, "container", key);
+                continue;
+            };
+            let id = self.snapshot.entities[at].id.0;
+            for item in self.state.items.ids_held_by(id) {
+                self.state.items.remove(&item);
+            }
+            self.give(&format!("{module} {}", key.tag), id, items);
+        }
     }
 
     /// Each module left, as a stash entry its next arrival reconciles
@@ -774,7 +794,21 @@ impl Restore<'_> {
             let id = self.next_id();
             left.object(id, key, origin, state);
         }
-        let mut creatures = 0;
+        for (key, items) in &kept.contents {
+            let Some(origin) = key.origin() else {
+                self.unmatched(module, "container", key);
+                continue;
+            };
+            let id = match left.id_of(key) {
+                Some(id) => id,
+                None => {
+                    let id = self.next_id();
+                    left.object(id, key, origin, ObjectState::default());
+                    id
+                }
+            };
+            self.give(&format!("{module} {}", key.tag), id, items);
+        }
         for (key, kind, index, value) in &kept.locals {
             let (Some(origin), Ok(index)) = (key.origin(), i32::try_from(*index)) else {
                 self.unmatched(module, "local's object", key);
@@ -782,8 +816,10 @@ impl Restore<'_> {
             };
             let id = match left.id_of(key) {
                 Some(id) => id,
+                // a creature is placed anew on arrival: its locals wait for it
                 None if origin.kind == ObjectKind::Creature => {
-                    creatures += 1;
+                    let waiting = self.state.waiting_locals.entry(module.to_string()).or_default();
+                    waiting.push((key.index, *kind, index, *value));
                     continue;
                 }
                 None => {
@@ -793,11 +829,6 @@ impl Restore<'_> {
                 }
             };
             self.state.locals.insert((id, *kind, index), *value);
-        }
-        if creatures > 0 {
-            self.lost.push(format!(
-                "{module}: {creatures} creatures' locals, their creatures placed anew on the next arrival"
-            ));
         }
         (left.entities, left.roster)
     }
