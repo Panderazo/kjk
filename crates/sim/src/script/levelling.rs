@@ -13,7 +13,6 @@ use script_ncs::vm::ObjectId;
 use super::state::State;
 use super::{Change, Step, View};
 use crate::combat::Sheet;
-use crate::inventory::PARTY;
 use crate::levels::{Career, Choices};
 
 /// `who`'s career: the levels it took here, else its template's classes
@@ -97,9 +96,9 @@ impl Step<'_> {
         if classes.classes.is_empty() {
             return;
         }
-        let xp = self.state.xp(PARTY);
         for (who, choices) in asked {
             let who = ObjectId(who);
+            let xp = self.state.xp(super::xp::holder(self.view, self.state, who));
             let Some((sheet, career)) = self.now(who, choices.class) else {
                 continue;
             };
