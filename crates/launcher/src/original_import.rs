@@ -179,6 +179,11 @@ fn shown(c: &GffStruct, current: &str, base: &str, max: &str) -> i32 {
     i32::try_from(now.clamp(0, max)).unwrap_or(0)
 }
 
+/// The skill points a creature left unspent.
+fn points(c: &GffStruct) -> u8 {
+    u8::try_from(int(c, "SkillPoints").clamp(0, 255)).unwrap_or(0)
+}
+
 /// A creature of the save as the story keeps a character.
 fn character(c: &GffStruct) -> StoryCharacter {
     let byte = |label: &str| u8::try_from(int(c, label).clamp(0, 255)).unwrap_or(0);
@@ -230,7 +235,16 @@ fn character(c: &GffStruct) -> StoryCharacter {
 }
 
 /// The story of the original save in `folder`, and lines about what it read.
-fn story(folder: &Path, upgrades: &Upgrades) -> Result<(Story, String, Vec<String>), String> {
+/// What the story has no place for: solo mode, and the skill points each
+/// character left unspent (the player's under `None`).
+#[derive(Default)]
+struct Extras {
+    solo: bool,
+    unspent: Vec<(Option<u8>, u8)>,
+}
+
+fn story(folder: &Path, upgrades: &Upgrades) -> Result<(Story, String, Vec<String>, Extras), String> {
+    let mut extras = Extras::default();
     let mut notes = Vec::new();
     let nfo = gff(&read(&folder.join("savenfo.res"))?, "savenfo.res")?;
     let module = text(nfo.get("LASTMODULE")).to_ascii_lowercase();
@@ -302,6 +316,7 @@ fn story(folder: &Path, upgrades: &Upgrades) -> Result<(Story, String, Vec<Strin
         player.powers.len(),
         story.items["player0"].len()
     ));
+    extras.unspent.push((None, points(&pc)));
     story.party.push(player);
     story.leader = "player0".to_string();
 
@@ -342,6 +357,7 @@ fn story(folder: &Path, upgrades: &Upgrades) -> Result<(Story, String, Vec<Strin
             if companion.member { ", in the party" } else { "" },
             companion.influence
         ));
+        extras.unspent.push((Some(number), points(&creature)));
         story.party.push(companion);
     }
 
@@ -390,7 +406,8 @@ fn story(folder: &Path, upgrades: &Upgrades) -> Result<(Story, String, Vec<Strin
         "{} visited modules",
         story.visited.len()
     ));
-    Ok((story, format!("{name} ({area})"), notes))
+    extras.solo = int(&table, "PT_SOLOMODE") != 0;
+    Ok((story, format!("{name} ({area})"), notes, extras))
 }
 
 /// An object of a saved module's GIT.
@@ -512,6 +529,30 @@ fn visited_module(placed: &[std::sync::Arc<sim::module::ObjectData>], git: &GffS
     kept
 }
 
+/// The item templates of the install and of `modules`' own archives, by
+/// their tag: what names an item whose tag is not its template's name.
+fn templates_by_tag(installer: &kjk_game::lifecycle::Installer, modules: &[String]) -> BTreeMap<String, String> {
+    let mut by_tag = BTreeMap::new();
+    for module in modules {
+        let Ok(resolver) = installer.resolver(module) else {
+            continue;
+        };
+        for name in resolver.names(ResType::UTI) {
+            if by_tag.values().any(|known| known == &name) {
+                continue;
+            }
+            let Some(uti) = resolver.read(&name, ResType::UTI).and_then(|bytes| Gff::parse(&bytes).ok()) else {
+                continue;
+            };
+            let tag = text(uti.root.get("Tag")).to_ascii_lowercase();
+            if !tag.is_empty() {
+                by_tag.entry(tag).or_insert(name);
+            }
+        }
+    }
+    by_tag
+}
+
 /// Imports the original save in `folder` as a kjk save in `root` (kjk's
 /// saves folder when none), under the next free number.
 pub(crate) fn import(discovery: &vfs::Discovery, folder: &Path, root: Option<&Path>) -> Result<Imported, String> {
@@ -520,7 +561,7 @@ pub(crate) fn import(discovery: &vfs::Discovery, folder: &Path, root: Option<&Pa
     let nfo = gff(&read(&folder.join("savenfo.res"))?, "savenfo.res")?;
     let resolver = installer.resolver(&text(nfo.get("LASTMODULE")).to_ascii_lowercase())?;
     let upgrades = Upgrades(resolver.read("upgrade", ResType::TWO_DA).and_then(|bytes| TwoDa::parse(&bytes).ok()));
-    let (mut story, title, mut notes) = story(folder, &upgrades)?;
+    let (mut story, title, mut notes, extras) = story(folder, &upgrades)?;
     let archive = read(&folder.join("SAVEGAME.sav"))?;
     for (module, kind, data) in entries(&archive, "SAVEGAME.sav")? {
         if kind != ResType::SAV {
@@ -552,7 +593,50 @@ pub(crate) fn import(discovery: &vfs::Discovery, folder: &Path, root: Option<&Pa
     let level = installer.prepare_one(&story.place.module, None)?.plan.level;
     let search = ItemSearch::new(&installer);
     let items = |template: &str| search.facts(template);
+    let unknown = story.items.values().flatten().any(|item| items(&item.template).is_none());
+    if unknown {
+        let visited: Vec<String> = story.visited.keys().cloned().collect();
+        let mut renamed = 0;
+        // the visited modules first, then every module
+        for modules in [visited, installer.modules()] {
+            if !story.items.values().flatten().any(|item| items(&item.template).is_none()) {
+                break;
+            }
+            let by_tag = templates_by_tag(&installer, &modules);
+            for item in story.items.values_mut().flatten() {
+                if items(&item.template).is_none() {
+                    if let Some(template) = by_tag.get(&item.template) {
+                        item.template = template.clone();
+                        renamed += 1;
+                    }
+                }
+            }
+        }
+        notes.push(format!("items found by tag: {renamed}"));
+    }
     let (mut world, lost) = story.restore(&level, 1, &items)?;
+    let player = world
+        .snapshot()
+        .entities
+        .iter()
+        .find(|entity| entity.kind == sim::Kind::Avatar(sim::Seat(0)))
+        .map(|entity| entity.id.0);
+    let mut state = world.script_state().clone();
+    state.party.solo = extras.solo;
+    for (npc, points) in extras.unspent {
+        let holder = match npc {
+            None => player,
+            Some(number) => state
+                .party
+                .available
+                .get(&number)
+                .and_then(|npc| npc.object.or_else(|| npc.kept.as_ref().map(|kept| kept.from))),
+        };
+        if let (Some(holder), true) = (holder, points > 0) {
+            state.unspent.insert(holder, points);
+        }
+    }
+    world.set_script_state(state);
     let save = Save {
         hz: sim::TICK_HZ,
         level: level.id(),
