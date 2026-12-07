@@ -61,5 +61,6 @@ Aiming a blaster with [Aim] is new. These faults are known:
 
 ## Saves and releases
 
-- Saves carry over to new versions; one that fails to load after an update is a bug worth reporting. Original KOTOR saves are never read.
+- Saves carry over to new versions; one that fails to load after an update is a bug worth reporting.
+- Original KOTOR and KOTOR II saves can be imported ("Import original saves" in the Load screen, or `kjk import-original --all`). An import brings back the character, the party, the items, the journal, the story's choices and the areas already visited. It is new and has been tried on one player's saves only. An imported save is a new kjk save and the original is never changed.
 - Releases are unsigned, and there is no Intel Mac build.
