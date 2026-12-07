@@ -77,6 +77,14 @@ fn share((current, most): (i32, i32)) -> ControlState {
 /// How the bar shows `tag` while `current` is open; `None` for a control
 /// not the bar's.
 pub fn state(tag: &str, current: &str, vm: &ViewModel) -> Option<ControlState> {
+    if own_messages(vm) && matches!(tag, "LBLH_MSG" | "LBLH_JOU") {
+        let lit = (tag == "LBLH_MSG") == (current == "messages");
+        let journal = tag == "LBLH_JOU" && current == "journal";
+        return Some(ControlState {
+            selected: if tag == "LBLH_MSG" { lit } else { journal },
+            ..ControlState::default()
+        });
+    }
     shut_tab(tag, current, vm)
         .or_else(|| party(tag, vm))
         .or_else(|| icon(tag, current))
@@ -95,6 +103,12 @@ pub fn shut_tab(tag: &str, current: &str, vm: &ViewModel) -> Option<ControlState
         .iter()
         .find(|(button, icon, _)| *button == tag || *icon == tag)?;
     (shut(screen, vm) && *screen != tab_of(current)).then(hidden)
+}
+
+/// Whether the bar's fifth tab is KOTOR's Messages rather than KOTOR 2's
+/// party: in KOTOR's own screens, whose icon there is the messages'.
+fn own_messages(vm: &ViewModel) -> bool {
+    vm.session.campaign == Some(vfs::Game::Kotor1) && crate::draw::kjk_option(&vm.settings, crate::draw::K1_SCREENS)
 }
 
 /// How the bar shows the tab icon `tag` while `current` is open: lit when
@@ -178,6 +192,7 @@ pub fn press(tag: &str, current: &str, vm: &ViewModel, out: &mut Vec<Intent>) ->
     let Some((_, _, screen)) = TABS.iter().find(|(button, _, _)| *button == tag) else {
         return false;
     };
+    let screen = if *screen == "party" && own_messages(vm) { &"messages" } else { screen };
     if *screen != current && !shut(screen, vm) {
         out.push(Intent::Swap(screen));
     }
