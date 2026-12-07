@@ -32,6 +32,19 @@ const COMPANIONS: &[(u8, &str)] = &[
     (11, "p_disciple"),
 ];
 
+/// KOTOR's companions by party number.
+const COMPANIONS_K1: &[(u8, &str)] = &[
+    (0, "p_bastilla"),
+    (1, "p_cand"),
+    (2, "p_carth"),
+    (3, "p_hk47"),
+    (4, "p_jolee"),
+    (5, "p_juhani"),
+    (6, "p_mission"),
+    (7, "p_t3m4"),
+    (8, "p_zaalbar"),
+];
+
 /// What the import read and what it could not carry, for the report.
 pub struct Imported {
     pub id: String,
@@ -244,7 +257,7 @@ struct Extras {
     unspent: Vec<(Option<u8>, u8)>,
 }
 
-fn story(folder: &Path, upgrades: &Upgrades) -> Result<(Story, String, Vec<String>, Extras), String> {
+fn story(folder: &Path, upgrades: &Upgrades, game: &str) -> Result<(Story, String, Vec<String>, Extras), String> {
     let mut extras = Extras::default();
     let mut notes = Vec::new();
     let nfo = gff(&read(&folder.join("savenfo.res"))?, "savenfo.res")?;
@@ -272,7 +285,7 @@ fn story(folder: &Path, upgrades: &Upgrades) -> Result<(Story, String, Vec<Strin
 
     let mut story = Story {
         schema: saves::STORY_SCHEMA,
-        game: "tsl".to_string(),
+        game: game.to_string(),
         ..Story::default()
     };
 
@@ -338,7 +351,8 @@ fn story(folder: &Path, upgrades: &Upgrades) -> Result<(Story, String, Vec<Strin
         .iter()
         .map(|entry| int(entry, "PT_NPC_AVAIL") != 0)
         .collect();
-    for &(number, template) in COMPANIONS {
+    let companions = if game == "k1" { COMPANIONS_K1 } else { COMPANIONS };
+    for &(number, template) in companions {
         if !available.get(usize::from(number)).copied().unwrap_or(false) {
             continue;
         }
@@ -579,15 +593,18 @@ fn templates_by_tag(installer: &Installer, modules: &[String]) -> BTreeMap<Strin
 }
 
 /// Imports the original save in `folder` as a kjk save in `root` (kjk's
-/// saves folder when none), under the next free number.
+/// saves folder when none), under the next free number. The save is KOTOR's
+/// when it is in KOTOR's folder, else KOTOR II's.
 pub fn import(discovery: &vfs::Discovery, folder: &Path, root: Option<&Path>) -> Result<Imported, String> {
-    import_with(&installer(discovery)?, folder, root, None)
+    let kotor1 = (discovery.get(vfs::Game::Kotor1)).is_some_and(|install| folder.starts_with(&install.root));
+    let game = if kotor1 { vfs::Game::Kotor1 } else { vfs::Game::Kotor2 };
+    import_with(&installer(discovery, game)?, folder, root, None)
 }
 
-/// KOTOR II's installer, for `import_with`.
-pub fn installer(discovery: &vfs::Discovery) -> Result<Installer, String> {
+/// The installer of `game`, KOTOR or KOTOR II, for `import_with`.
+pub fn installer(discovery: &vfs::Discovery, game: vfs::Game) -> Result<Installer, String> {
     let anims = std::sync::Arc::new(crate::stage::anims(discovery).0);
-    Installer::new(discovery, vfs::Game::Kotor2, anims)
+    Installer::new(discovery, game, anims)
 }
 
 /// The same with `installer`, written as save `slot` when one is named.
@@ -595,7 +612,11 @@ pub fn import_with(installer: &Installer, folder: &Path, root: Option<&Path>, sl
     let nfo = gff(&read(&folder.join("savenfo.res"))?, "savenfo.res")?;
     let resolver = installer.resolver(&text(nfo.get("LASTMODULE")).to_ascii_lowercase())?;
     let upgrades = Upgrades(resolver.read("upgrade", ResType::TWO_DA).and_then(|bytes| TwoDa::parse(&bytes).ok()));
-    let (mut story, title, mut notes, extras) = story(folder, &upgrades)?;
+    let game = match installer.game {
+        vfs::Game::Kotor1 => "k1",
+        _ => "tsl",
+    };
+    let (mut story, title, mut notes, extras) = story(folder, &upgrades, game)?;
     let saved = extras.saved;
     let archive = read(&folder.join("SAVEGAME.sav"))?;
     for (module, kind, data) in entries(&archive, "SAVEGAME.sav")? {
@@ -699,7 +720,7 @@ pub fn import_with(installer: &Installer, folder: &Path, root: Option<&Path>, sl
         blake3: None,
         build: Some(env!("KJK_GIT_SHA").to_string()),
         version: Some(env!("KJK_VERSION").to_string()),
-        game: Some("tsl".to_string()),
+        game: Some(game.to_string()),
         formats: Some(Formats {
             save: sim::SAVE_FORMAT,
             snapshot: sim::SNAPSHOT_FORMAT,
@@ -735,55 +756,92 @@ pub struct ImportedAll {
     pub unchanged: usize,
 }
 
-/// Every original KOTOR II save imported into `root` that is not yet, or
-/// was saved again since (with `again`, every one); one imported before is
-/// written over its own save.
-pub fn import_all(discovery: &vfs::Discovery, root: &Path, again: bool) -> Result<ImportedAll, String> {
-    let kotor2 = discovery.get(vfs::Game::Kotor2).ok_or("KOTOR II is not installed")?;
-    let originals = kotor2.root.join("saves");
-    let mut folders: Vec<PathBuf> = std::fs::read_dir(&originals)
-        .map_err(|error| format!("{}: {error}", originals.display()))?
-        .filter_map(|entry| Some(entry.ok()?.path()))
-        .filter(|path| path.join("SAVEGAME.sav").is_file())
-        .collect();
-    folders.sort();
+/// How far `import_all` is: the saves done and the saves it imports, for
+/// the Load screen's button.
+#[derive(Debug, Default)]
+pub struct Progress {
+    pub done: std::sync::atomic::AtomicUsize,
+    pub total: std::sync::atomic::AtomicUsize,
+}
+
+/// An original save `import_all` imports: its game, its folder, the name it
+/// is remembered by, when it was written, and the save it was made into.
+struct Pending {
+    game: vfs::Game,
+    folder: PathBuf,
+    name: String,
+    written: u64,
+    slot: Option<String>,
+}
+
+/// Every original save of KOTOR and KOTOR II imported into `root` that is
+/// not yet, or was saved again since (with `again`, every one); one imported
+/// before is written over its own save. KOTOR II's are remembered by their
+/// folder's name, KOTOR's by `k1/` and their folder's name. `progress`
+/// counts the saves as they are done.
+pub fn import_all(discovery: &vfs::Discovery, root: &Path, again: bool, progress: &Progress) -> Result<ImportedAll, String> {
+    use std::sync::atomic::Ordering;
+    let games = [(vfs::Game::Kotor1, "k1/"), (vfs::Game::Kotor2, "")];
+    if !games.iter().any(|(game, _)| discovery.get(*game).is_some()) {
+        return Err("neither KOTOR nor KOTOR II is installed".to_string());
+    }
     let list = root.join(IMPORTED);
     let mut remembered: Remembered = std::fs::read_to_string(&list)
         .ok()
         .and_then(|text| serde_json::from_str(&text).ok())
         .unwrap_or_default();
     let mut done = ImportedAll::default();
-    let mut installer = None;
-    for folder in folders {
-        let name = folder.file_name().map_or_else(String::new, |n| n.to_string_lossy().into_owned());
-        let written = std::fs::metadata(folder.join("SAVEGAME.sav"))
-            .and_then(|meta| meta.modified())
-            .ok()
-            .and_then(|when| when.duration_since(std::time::UNIX_EPOCH).ok())
-            .map_or(0, |since| since.as_secs());
-        let before = remembered.saves.get(&name).cloned();
-        if let Some((at, id)) = &before
-            && *at == written
-            && !again
-            && root.join(id).is_dir()
-        {
-            done.unchanged += 1;
+    let mut pending = Vec::new();
+    for (game, prefix) in games {
+        let Some(install) = discovery.get(game) else {
             continue;
+        };
+        // a game never saved has no saves folder
+        let Ok(read) = std::fs::read_dir(install.root.join("saves")) else {
+            continue;
+        };
+        let mut folders: Vec<PathBuf> = read
+            .filter_map(|entry| Some(entry.ok()?.path()))
+            .filter(|path| path.join("SAVEGAME.sav").is_file())
+            .collect();
+        folders.sort();
+        for folder in folders {
+            let name = folder.file_name().map_or_else(String::new, |n| format!("{prefix}{}", n.to_string_lossy()));
+            let written = std::fs::metadata(folder.join("SAVEGAME.sav"))
+                .and_then(|meta| meta.modified())
+                .ok()
+                .and_then(|when| when.duration_since(std::time::UNIX_EPOCH).ok())
+                .map_or(0, |since| since.as_secs());
+            let before = remembered.saves.get(&name).cloned();
+            if let Some((at, id)) = &before
+                && *at == written
+                && !again
+                && root.join(id).is_dir()
+            {
+                done.unchanged += 1;
+                continue;
+            }
+            let slot = before.map(|(_, id)| id).filter(|id| root.join(id).is_dir());
+            pending.push(Pending { game, folder, name, written, slot });
         }
-        if installer.is_none() {
-            installer = Some(self::installer(discovery)?);
+    }
+    progress.total.store(pending.len(), Ordering::Relaxed);
+    let mut installer: Option<Installer> = None;
+    for save in pending {
+        if installer.as_ref().is_none_or(|installer| installer.game != save.game) {
+            installer = Some(self::installer(discovery, save.game)?);
         }
         let installer = installer.as_ref().expect("made above");
-        let slot = before.map(|(_, id)| id).filter(|id| root.join(id).is_dir());
-        match import_with(installer, &folder, Some(root), slot.as_deref()) {
+        match import_with(installer, &save.folder, Some(root), save.slot.as_deref()) {
             Ok(imported) => {
-                remembered.saves.insert(name.clone(), (written, imported.id.clone()));
-                done.imported.push((name, imported.id));
+                remembered.saves.insert(save.name.clone(), (save.written, imported.id.clone()));
+                done.imported.push((save.name, imported.id));
                 let text = serde_json::to_string_pretty(&remembered).map_err(|error| error.to_string())?;
                 std::fs::write(&list, text).map_err(|error| format!("{}: {error}", list.display()))?;
             }
-            Err(why) => done.failed.push((name, why)),
+            Err(why) => done.failed.push((save.name, why)),
         }
+        progress.done.fetch_add(1, Ordering::Relaxed);
     }
     Ok(done)
 }

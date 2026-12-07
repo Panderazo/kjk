@@ -165,7 +165,10 @@ fn spawn_save_scan() -> Mutex<mpsc::Receiver<SavesLoaded>> {
 
 /// The import of the original saves under way (`Intent::ImportOriginalSaves`).
 #[derive(Resource, Default)]
-struct Importing(Option<Task<Result<crate::original_saves::ImportedAll, String>>>);
+struct Importing(
+    Option<Task<Result<crate::original_saves::ImportedAll, String>>>,
+    std::sync::Arc<crate::original_saves::Progress>,
+);
 
 fn read_all_saves() -> SavesLoaded {
     let root = folder();
@@ -338,9 +341,15 @@ fn poll_saves(mut commands: Commands, mut ui: ResMut<Ui>, pending: Option<ResMut
 
 /// The import finished: the saves read again, and what it did told.
 fn poll_import(mut ui: ResMut<Ui>, mut importing: ResMut<Importing>) {
+    let importing = &mut *importing;
     let Some(task) = importing.0.as_mut() else {
         return;
     };
+    use std::sync::atomic::Ordering;
+    let progress = (importing.1.done.load(Ordering::Relaxed), importing.1.total.load(Ordering::Relaxed));
+    if ui.vm.import_progress != progress {
+        ui.vm.import_progress = progress;
+    }
     let Some(done) = block_on(poll_once(task)) else {
         return;
     };
@@ -468,9 +477,12 @@ fn act(
             Intent::ImportOriginalSaves => {
                 if !ui.vm.importing {
                     ui.vm.importing = true;
+                    ui.vm.import_progress = (0, 0);
+                    let progress = std::sync::Arc::new(crate::original_saves::Progress::default());
+                    importing.1 = progress.clone();
                     let task = AsyncComputeTaskPool::get().spawn(async move {
                         let root = folder().ok_or_else(|| "no folder for saves here".to_string())?;
-                        crate::original_saves::import_all(&crate::discover(), &root, false)
+                        crate::original_saves::import_all(&crate::discover(), &root, false, &progress)
                     });
                     importing.0 = Some(task);
                 }
