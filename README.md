@@ -283,7 +283,7 @@ KOTOR II plays from Peragus to the credits as a created Jedi Exile.
 - **Combat:** KOTOR's character sheets under JA's sabers, blasters and Force.
 - **Screens:** KOTOR's menus and HUD in TSL's style.
 - **Minigames:** pazaak, swoop racing, the Ebon Hawk's turret.
-- **Saves:** from the menus, F5 / F9 quick save and load.
+- **Saves:** from the menus, F5 / F9 quick save and load. The original games' saves can be imported from the Load screen.
 
 **Before reporting a bug, read [`KNOWN-ISSUES.md`](KNOWN-ISSUES.md).**
 
