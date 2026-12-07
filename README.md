@@ -29,8 +29,9 @@ in any release.**
 
 ## How to play
 
-1. Own and install **KOTOR 1**, **Jedi Academy** and **KOTOR II**. Copies
-   from Steam or GOG are found automatically.
+1. Own and install **Jedi Academy** and **KOTOR 1**, **KOTOR II** or both.
+   Copies from Steam or GOG are found automatically. Without KOTOR II, the
+   KOTOR 1 campaign uses KOTOR 1's own menus.
 2. Download the launcher for your computer (Windows, macOS or Linux) from the
    [website](https://kjkengine.com) or from the launcher's
    [Releases](https://github.com/kjk-engine/kjk-launcher/releases/latest)
@@ -281,7 +282,7 @@ KOTOR II plays from Peragus to the credits as a created Jedi Exile.
 - **World:** KOTOR's modules with JA's movement and camera, doors, effects, music, voice and movies.
 - **Story:** the games' own scripts run on our NWScript VM: dialogue, journal, XP, party, items, stores.
 - **Combat:** KOTOR's character sheets under JA's sabers, blasters and Force.
-- **Screens:** KOTOR's menus and HUD in TSL's style.
+- **Screens:** KOTOR's menus and HUD in TSL's style, or KOTOR 1's own (the Interface option "KOTOR's own screens").
 - **Minigames:** pazaak, swoop racing, the Ebon Hawk's turret.
 - **Saves:** from the menus, F5 / F9 quick save and load.
 
