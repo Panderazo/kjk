@@ -143,10 +143,12 @@ impl Screen for NewOrLoad {
             "LBL_TIMEPLAYED" => cheats(self.save(vm)),
             "BTN_FILTER" if self.host => hidden(),
             "BTN_FILTER" => ControlState {
-                text: Some(strings::bytes(if vm.importing {
-                    strings::IMPORTING
-                } else {
-                    strings::IMPORT_SAVES
+                text: Some(strings::bytes(&match (vm.importing, vm.import_progress) {
+                    (true, (done, total)) if total > 0 => {
+                        format!("{} {} of {total}...", strings::IMPORTING_SAVE, (done + 1).min(total))
+                    }
+                    (true, _) => strings::IMPORTING.to_string(),
+                    (false, _) => strings::IMPORT_SAVES.to_string(),
                 })),
                 ..enabled(!vm.importing)
             },

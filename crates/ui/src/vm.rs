@@ -1884,6 +1884,8 @@ pub struct ViewModel {
     pub saves: Vec<SaveView>,
     /// The original saves are being imported (`Intent::ImportOriginalSaves`).
     pub importing: bool,
+    /// The original saves imported so far and how many are being imported.
+    pub import_progress: (usize, usize),
     /// The screens of the UI catalogue and their stories, for the catalogue's
     /// own list (`screens::catalogue_list`).
     pub catalogue: Vec<CatalogueScreen>,
