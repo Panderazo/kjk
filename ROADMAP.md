@@ -116,7 +116,9 @@ JA's format: polish, balance and design, not new generated content.
 
 - New content beyond the games': new saber or blaster parts, powers,
   stances, arenas from JA maps, or duel challenges.
-- Loading or writing original save games.
+- Writing original save games, or playing from them directly. Importing
+  one once into a kjk save is supported (`kjk import-original`, and the
+  Load screen's "Import original saves").
 - Running or patching the original executables.
 - Compatibility with Jedi Academy's multiplayer protocol or servers.
 - Public matchmaking with strangers, and anti-cheat.
