@@ -88,6 +88,7 @@ impl Journal {
 impl Page for Journal {
     const NAME: &'static str = "journal";
     const LAYOUT: &'static str = "journal";
+    const LINE_ROWS: &'static [&'static str] = &["LB_ITEMS"];
 
     fn state(&self, control: &Control, vm: &ViewModel) -> ControlState {
         let listed = self.listed(vm);
