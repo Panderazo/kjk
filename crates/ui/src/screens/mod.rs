@@ -191,7 +191,7 @@ pub const SCREENS: &[Registered] = &[
         boxed(keep_settings::KeepSettings::new(vm))
     })
     .stands_in(keep_settings::keep_stand_in),
-    screen("main_menu", |_| boxed(main_menu::MainMenu)),
+    screen("main_menu", |_| boxed(main_menu::MainMenu::new())),
     screen("layout_test", |_| boxed(layout_test::LayoutTest::new())),
     screen("join", |_| boxed(join::Join::new())),
     screen("container", |_| boxed(container::Container::default())),

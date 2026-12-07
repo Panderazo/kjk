@@ -1013,6 +1013,8 @@ impl Page for Character {
             "LBL_REFLEX_STAT" => text(signed(me.saves[1])),
             "LBL_WILL_STAT" => text(signed(me.saves[2])),
             "LBL_EXPERIENCE_STAT" => text(me.xp.to_string()),
+            // KOTOR 1's own layout has places for icons kjk does not use
+            tag if tag.starts_with("LBL_GOOD") || tag == "LBL_MORE" => hidden(),
             // KOTOR 1's own layout: the name, and each class with its level.
             "LBL_NAME" => ControlState {
                 text: Some(me.name.clone()),

@@ -21,7 +21,23 @@ use crate::skin::CAMPAIGN_LOGO;
 use crate::strings;
 use crate::vm::{SceneView, ViewModel};
 
-pub struct MainMenu;
+pub struct MainMenu {
+    /// The parts of the backing's picture its two pieces draw, when
+    /// KOTOR 1's own layout gets a sixth band (`shape`).
+    backing: std::sync::Mutex<Option<[[f32; 2]; 2]>>,
+}
+
+impl MainMenu {
+    pub fn new() -> MainMenu {
+        MainMenu {
+            backing: std::sync::Mutex::new(None),
+        }
+    }
+}
+
+/// KOTOR 1's backing of the buttons, and its lower piece (`MainMenu::shape`).
+const BACKING: &str = "LBL_MENUBG";
+const BACKING_LOWER: &str = "LBL_MENUBG_LOWER";
 
 /// The seats a hosted game has unless told otherwise: KOTOR's party (I30
 /// P1), the host and two guests.
@@ -126,6 +142,16 @@ impl Screen for MainMenu {
                 ..ControlState::default()
             };
         }
+        let backing = self.backing.lock().ok().and_then(|rows| *rows);
+        if let (Some([upper, lower]), BACKING | BACKING_LOWER) = (backing, tag) {
+            return ControlState {
+                fill_uv: Some({
+                    let [top, bottom] = if tag == BACKING { upper } else { lower };
+                    [0.0, top, 1.0, bottom]
+                }),
+                ..ControlState::default()
+            };
+        }
         let kotor2 = vm.session.campaign == Some(vfs::Game::Kotor2);
         match tag {
             "LBL_BW" | "LBL_LUCAS" => hidden(),
@@ -183,23 +209,38 @@ impl Screen for MainMenu {
                     _ => continue,
                 };
             }
+            let third = gui.find("BTN_MOVIES").map(|button| button.extent.top + button.extent.height);
             let fourth = gui.find("BTN_MUSIC").map(|button| button.extent.top);
-            if let (Some(fourth), Some(fifth)) = (fourth, gui.find(FIFTH).cloned()) {
-                let pitch = fifth.extent.top - fourth;
-                let mut sixth = fifth;
-                sixth.tag = SIXTH.into();
-                sixth.id += 1;
-                sixth.extent.top += pitch;
-                gui.controls.push(sixth);
-                // The buttons' backing, a picture of five bands, gets a
-                // sixth: a copy a button lower, behind it, whose last band
-                // shows under it.
-                if let Some(at) = gui.controls.iter().position(|control| control.tag == "LBL_MENUBG") {
-                    let mut below = gui.controls[at].clone();
-                    below.tag = "LBL_MENUBG_SIXTH".into();
-                    below.extent.top += pitch;
-                    gui.controls.insert(at, below);
-                }
+            let (Some(third), Some(fourth), Some(fifth)) = (third, fourth, gui.find(FIFTH)) else {
+                return;
+            };
+            let pitch = fifth.extent.top - fourth;
+            // The buttons' backing, a picture of five bands, gets a sixth: it
+            // is cut between the third band and the fourth, and its lower
+            // piece starts a band earlier. Its bands from the fourth on are
+            // then a band lower, the last one under the fifth button.
+            let cut = (third + fourth) / 2;
+            let Some(mut sixth) = gui.find(FIFTH).cloned() else {
+                return;
+            };
+            sixth.tag = SIXTH.into();
+            sixth.id = crate::screens::next_id(gui);
+            sixth.extent.top += pitch;
+            gui.controls.push(sixth);
+            let Some(at) = gui.controls.iter().position(|control| control.tag == BACKING) else {
+                return;
+            };
+            let whole = gui.controls[at].extent;
+            let tall = whole.height as f32;
+            let above = (cut - whole.top) as f32;
+            let mut lower = gui.controls[at].clone();
+            gui.controls[at].extent.height = cut - whole.top;
+            lower.tag = BACKING_LOWER.into();
+            lower.extent.top = cut;
+            lower.extent.height = whole.height - (cut - whole.top) + pitch;
+            gui.controls.insert(at + 1, lower);
+            if let Ok(mut rows) = self.backing.lock() {
+                *rows = Some([[0.0, above / tall], [(above - pitch as f32) / tall, 1.0]]);
             }
         }
     }

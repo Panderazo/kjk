@@ -77,6 +77,13 @@ fn share((current, most): (i32, i32)) -> ControlState {
 /// How the bar shows `tag` while `current` is open; `None` for a control
 /// not the bar's.
 pub fn state(tag: &str, current: &str, vm: &ViewModel) -> Option<ControlState> {
+    // KOTOR 1 draws its right arrow as the left one mirrored
+    if tag == "BTN_CHARRIGHT" && own_messages(vm) {
+        return Some(ControlState {
+            fill_uv: Some([1.0, 0.0, 0.0, 1.0]),
+            ..ControlState::default()
+        });
+    }
     if own_messages(vm) && matches!(tag, "LBLH_MSG" | "LBLH_JOU") {
         let lit = (tag == "LBLH_MSG") == (current == "messages");
         let journal = tag == "LBLH_JOU" && current == "journal";
@@ -88,8 +95,9 @@ pub fn state(tag: &str, current: &str, vm: &ViewModel) -> Option<ControlState> {
     party(tag, vm).or_else(|| icon(tag, current))
 }
 
-/// Whether the bar's fifth tab is KOTOR's Messages rather than KOTOR 2's
-/// party: in KOTOR's own screens, whose icon there is the messages'.
+/// Whether the pages are KOTOR's own (`draw::K1_SCREENS` in a KOTOR
+/// campaign): the bar's fifth tab is the messages, as its icon there says,
+/// and the other two members are buttons of their portraits.
 fn own_messages(vm: &ViewModel) -> bool {
     vm.session.campaign == Some(vfs::Game::Kotor1) && crate::draw::kjk_option(&vm.settings, crate::draw::K1_SCREENS)
 }
@@ -158,6 +166,13 @@ fn others(vm: &ViewModel) -> Vec<usize> {
 /// The member at the bar's `place`th small portrait, and which of its
 /// controls `tag` is.
 fn other(tag: &str, vm: &ViewModel) -> Option<(Option<usize>, usize)> {
+    // KOTOR 1's own pages show the other two as buttons of their portraits.
+    if own_messages(vm) {
+        let place = ["BTN_CHANGE1", "BTN_CHANGE2"].iter().position(|button| *button == tag);
+        if let Some(place) = place {
+            return Some((others(vm).get(place).copied(), 0));
+        }
+    }
     OTHERS.iter().enumerate().find_map(|(place, controls)| {
         let control = controls.iter().position(|control| *control == tag)?;
         Some((others(vm).get(place).copied(), control))
@@ -227,7 +242,8 @@ fn party(tag: &str, vm: &ViewModel) -> Option<ControlState> {
                 .get(vm.viewed)
                 .is_some_and(|member| member.may_level),
         ),
-        "LBL_CHAR1" => image(me.and_then(|me| me.portrait.clone())),
+        // KOTOR 1's own pages show it as `LBL_PORT`
+        "LBL_CHAR1" | "LBL_PORT" => image(me.and_then(|me| me.portrait.clone())),
         "PB_VIT1" => share(me.map_or((0, 1), |me| me.hp)),
         "PB_FORCE1" => share(me.map_or((0, 1), |me| me.fp)),
         "LBL_CHARNAME" => ControlState {

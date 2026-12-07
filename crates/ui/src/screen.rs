@@ -1727,7 +1727,10 @@ impl Stack {
                             Some(Err(why)) => frame.refusals.push(format!("layout {why}")),
                             None => {}
                         }
-                        if assets.own_screens() && kotor1_full_screen(&gui) {
+                        // KOTOR's own backgrounds have the rows' places painted in, so
+                        // they stretch with the rows, never kept in shape.
+                        let kotor1 = assets.own_screens() && kotor1_full_screen(&gui);
+                        if kotor1 {
                             in_kotor2_frame(&mut gui);
                         }
                         entry.screen.shape_with_tokens(&mut gui, assets.tokens());
@@ -1739,7 +1742,7 @@ impl Stack {
                         let stretches =
                             name != crate::screens::dialog::LAYOUT && (full_screen(&gui) || popup);
                         let centred = popup && CENTRED.contains(&name);
-                        let pictures = !assets.layout_is_mod(name, source);
+                        let pictures = !assets.layout_is_mod(name, source) && !kotor1;
                         entry.screen.fit_read(&mut gui, assets, source);
                         entry.stretched = stretches.then(|| Stretched {
                             read: gui.clone(),

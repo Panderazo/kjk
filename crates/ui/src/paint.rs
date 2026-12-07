@@ -460,6 +460,9 @@ pub struct ControlState {
     pub tokens: Vec<(&'static str, Vec<u8>)>,
     /// In place of the border's fill (a portrait, an icon, a map).
     pub fill: Option<String>,
+    /// The part of the fill's picture drawn, as u0, v0, u1, v1 (KOTOR 1's
+    /// menu backing cut in two; u0 > u1 mirrors, as its right arrow).
+    pub fill_uv: Option<[f32; 4]>,
     /// A progress bar's or slider's share, 0 to 1.
     pub value: Option<f32>,
     /// KOTOR 2's minus and plus arrows at the control's ends, as a stepped
@@ -1307,7 +1310,12 @@ impl<'a> Painter<'a> {
                 }
                 _ => (rect, rgba(tint, alpha)),
             };
+            let start = out.quads.len();
             self.frame(&border, state.fill.as_deref(), rect, tint, out);
+            // the fill is the first quad a frame draws
+            if let (Some(uv), Some(fill)) = (state.fill_uv, out.quads.get_mut(start)) {
+                fill.uv = uv;
+            }
         } else if let Some(fill) = &state.fill {
             let first = out.quads.len();
             self.image(Source::Campaign, fill, rect, rgba([1.0; 3], alpha), out);
