@@ -313,6 +313,9 @@ enum Command {
         /// Every original save of the KOTOR II install
         #[arg(long)]
         all: bool,
+        /// With `--all`, every one again, over its earlier import
+        #[arg(long, requires = "all")]
+        again: bool,
         /// The saves folder to write into, instead of kjk's own
         #[arg(long)]
         saves: Option<std::path::PathBuf>,
@@ -1438,14 +1441,14 @@ fn dispatch(cli: Cli, size: (u32, u32)) -> ExitCode {
             verb: AnimVerb::Audit(args),
         }) => anim_audit::cases::run(&args),
         Some(Command::Games) => games(),
-        Some(Command::ImportOriginal { save, all, saves }) => {
+        Some(Command::ImportOriginal { save, all, again, saves }) => {
             let discovery = discover();
             let done = match (all, save) {
                 (true, _) => saves
                     .clone()
                     .or_else(kjk_game::save_view::folder)
                     .ok_or_else(|| "no saves folder for kjk".to_string())
-                    .and_then(|root| kjk_game::original_saves::import_all(&discovery, &root))
+                    .and_then(|root| kjk_game::original_saves::import_all(&discovery, &root, again))
                     .map(|done| {
                         for (name, id) in &done.imported {
                             outln!("{name}: save {id}");
