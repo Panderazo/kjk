@@ -403,6 +403,7 @@ impl Page for Equip {
     const NAME: &'static str = "equip";
     const LAYOUT: &'static str = "equip";
     const ITEM_LISTS: &'static [&'static str] = &["LB_ITEMS"];
+    const LINE_ROWS: &'static [&'static str] = &["LB_ITEMS"];
 
     /// Escape (a pad's B) with a slot's list open goes back to the slots, as
     /// the page's Back button does, and does not close the menu.
@@ -817,6 +818,7 @@ impl Page for Inventory {
     const NAME: &'static str = "inventory";
     const LAYOUT: &'static str = "inventory";
     const ITEM_LISTS: &'static [&'static str] = &["LB_ITEMS"];
+    const LINE_ROWS: &'static [&'static str] = &["LB_ITEMS"];
 
     fn state(&self, control: &Control, vm: &ViewModel) -> ControlState {
         let me = character(vm);
@@ -1367,6 +1369,7 @@ impl Page for Abilities {
 
     const NAME: &'static str = "abilities";
     const LAYOUT: &'static str = "abilities";
+    const LINE_ROWS: &'static [&'static str] = &["LB_ABILITY"];
 
     fn state(&self, control: &Control, vm: &ViewModel) -> ControlState {
         let me = character(vm);
