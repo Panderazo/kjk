@@ -13,6 +13,7 @@ use std::path::PathBuf;
 use std::sync::{Mutex, mpsc};
 
 use bevy::prelude::*;
+use bevy::tasks::{AsyncComputeTaskPool, Task, block_on, poll_once};
 use ui::intent::{Intent, SessionIntent};
 use ui::vm::SaveView;
 
