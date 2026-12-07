@@ -283,6 +283,12 @@ impl Screen for Party {
     fn shape(&self, gui: &mut Gui) {
         if self.in_menu {
             tabs::without_party(gui);
+            // KOTOR 1's own layout puts its title where the bar's tabs are,
+            // and KOTOR 1 shows it without them.
+            if gui.find("LBL_AVAILABLE").is_some() {
+                let tab = |tag: &str| tabs::TABS.iter().any(|(button, icon, _)| *button == tag || *icon == tag);
+                gui.controls.retain(|control| !tab(&control.tag));
+            }
         }
         let crowded = companion_places::separate(gui, &self.both);
         if let Ok(mut kept) = self.crowded.lock() {
