@@ -36,7 +36,7 @@ const GAMES: [(Game, &str, &str); 3] = [
     (
         Game::Kotor1,
         "Star Wars: Knights of the Old Republic",
-        "The campaign: its worlds, story and dialogue.",
+        "Optional: the first campaign, its worlds, story and dialogue.",
     ),
     (
         Game::JediAcademy,
@@ -46,7 +46,7 @@ const GAMES: [(Game, &str, &str); 3] = [
     (
         Game::Kotor2,
         "Star Wars: Knights of the Old Republic II",
-        "The look of the menus.",
+        "The second campaign, and the screens of both.",
     ),
 ];
 
@@ -66,8 +66,8 @@ const READY_SECONDS: f32 = 1.0;
 /// This run's setup finished: the program starts again (`restart`).
 static FINISHED: AtomicBool = AtomicBool::new(false);
 
-/// Whether the setup comes before the menu: a game is not found, or the
-/// setup was never done.
+/// Whether the setup comes before the menu: the games found cannot be
+/// played (`playable`), or the setup was never done.
 pub fn needed(discovery: &Discovery) -> bool {
     needed_for_profile(discovery, false)
 }
@@ -81,8 +81,14 @@ pub fn needed_for_profile(discovery: &Discovery, odyssey_only: bool) -> bool {
     if odyssey_only {
         discovery.get(Game::Kotor1).is_none() && discovery.get(Game::Kotor2).is_none()
     } else {
-        Game::ALL.iter().any(|game| discovery.get(*game).is_none())
+        !playable(discovery)
     }
+}
+
+/// Whether kjk can play with the games found: Jedi Academy and KOTOR II,
+/// whose screens every campaign uses; KOTOR adds its campaign.
+pub fn playable(discovery: &Discovery) -> bool {
+    discovery.get(Game::JediAcademy).is_some() && discovery.get(Game::Kotor2).is_some()
 }
 
 /// Whether this run's setup finished.
@@ -201,9 +207,7 @@ impl Setup {
     }
 
     fn all_found(&self) -> bool {
-        Game::ALL
-            .iter()
-            .all(|game| self.discovery.get(*game).is_some())
+        playable(&self.discovery)
     }
 
     /// The buttons on the screen, in the order focus moves through them.
@@ -379,7 +383,8 @@ fn build(
                 .with_children(|page| {
                     page.spawn(text("kjk", 40.0, TEXT));
                     page.spawn(text(
-                        "kjk needs your own copies of three games. It never changes their files.",
+                        "kjk needs your own copies of Jedi Academy and KOTOR II, and plays \
+                         KOTOR's campaign too when it is there. It never changes their files.",
                         17.0,
                         DIM,
                     ));
@@ -489,11 +494,11 @@ fn footer(page: &mut ChildSpawnerCommands, setup: &Setup) {
             }
             let note = if setup.all_found() {
                 format!(
-                    "Every game is found. Next, KOTOR's shared data is read once into {store} \
-                     (a few seconds; later starts skip it)."
+                    "The games needed are found. Next, their shared data is read once into \
+                     {store} (a few seconds; later starts skip it)."
                 )
             } else {
-                "Locate each game that was not found. Steam and GOG installs are found by \
+                "Locate Jedi Academy and KOTOR II. Steam and GOG installs are found by \
                  themselves."
                     .to_string()
             };
@@ -776,14 +781,18 @@ fn import(sender: &Sender<Step>) -> Result<(), String> {
     begin("Reading Jedi Academy's files");
     let ja = crate::installs::open(&discovery, Game::JediAcademy)?;
     detail(format!("{} files", ja.index.len()));
-    begin("Reading KOTOR II's files");
-    let k2 = crate::installs::open(&discovery, Game::Kotor2)?;
-    k2.base()?;
-    detail(format!("{} files", k2.index.len()));
-    begin("Reading KOTOR's files and its templates and voices (the first time takes longest)");
-    let anims = Arc::new(sim::motion::AnimTable::stand_in());
-    let installer = crate::lifecycle::Installer::without_import(&discovery, Game::Kotor1, anims)?;
-    crate::import_verbs::prepare(&installer, false, &mut |line| detail(line))?;
+    if discovery.get(Game::Kotor2).is_some() {
+        begin("Reading KOTOR II's files");
+        let k2 = crate::installs::open(&discovery, Game::Kotor2)?;
+        k2.base()?;
+        detail(format!("{} files", k2.index.len()));
+    }
+    if discovery.get(Game::Kotor1).is_some() {
+        begin("Reading KOTOR's files and its templates and voices (the first time takes longest)");
+        let anims = Arc::new(sim::motion::AnimTable::stand_in());
+        let installer = crate::lifecycle::Installer::without_import(&discovery, Game::Kotor1, anims)?;
+        crate::import_verbs::prepare(&installer, false, &mut |line| detail(line))?;
+    }
     Ok(())
 }
 
