@@ -93,6 +93,7 @@ impl Journal {
 impl Page for Journal {
     const NAME: &'static str = "journal";
     const LAYOUT: &'static str = "journal";
+    const LINE_ROWS: &'static [&'static str] = &["LB_ITEMS"];
 
     /// The sorts: the triggers (L2, R2) step Time, Name and Planet,
     /// around.
