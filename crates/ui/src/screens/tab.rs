@@ -239,11 +239,12 @@ impl<P: Page> Screen for Tab<P> {
 
 /// The rows of lists `tags` made one line of their font tall
 /// (`paint::line_height`), as KOTOR 2 draws them at 1600 × 900, where a
-/// layout pixel is 1.5 of the screen's. In a taller window they grow with
-/// the layout. They are never taller than the layout's row.
+/// layout pixel is 1.5 of the screen's, and a fifth taller, which reads
+/// better. In a taller window they grow with the layout. They are never
+/// taller than the layout's row.
 pub fn line_rows(gui: &mut Gui, textures: &mut dyn Textures, source: Source, tags: &[&str]) {
     let physical = gui.extent.height as f32 / textures.sizing().pixel.max(f32::EPSILON);
-    let grow = (physical / 600.0 / 1.5).max(1.0);
+    let grow = (physical / 600.0 / 1.5).max(1.0) * 1.2;
     for list in gui.controls.iter_mut().filter(|list| tags.contains(&list.tag.as_str())) {
         if let Some(proto) = list.proto.as_deref_mut()
             && let Some(line) = crate::paint::line_height(textures, source, proto)
