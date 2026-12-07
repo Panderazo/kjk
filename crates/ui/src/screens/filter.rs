@@ -18,6 +18,19 @@ pub const INVENTORY: Buttons = &[
     ("BTN_MISC", &[ItemKind::Misc]),
 ];
 
+/// KOTOR 1's inventory, whose one button steps through its filters (it has
+/// no button for each): all, what can be equipped, what can be used, and
+/// what quests need. The tags name no control.
+pub const KOTOR1_INVENTORY: Buttons = &[
+    ("K1_ALL", &[]),
+    ("K1_EQUIPPABLE", &[ItemKind::Weapon, ItemKind::Armour]),
+    ("K1_USABLE", &[ItemKind::Useable]),
+    ("K1_QUEST", &[ItemKind::Quest]),
+];
+
+/// The words KOTOR 1's talk table names each of `KOTOR1_INVENTORY` by.
+pub const KOTOR1_NAMES: [u32; 4] = [41822, 41821, 41820, 41818];
+
 pub const STORE: Buttons = &[
     ("BTN_ALL", &[]),
     ("BTN_WEAPONS", &[ItemKind::Weapon]),
@@ -72,6 +85,16 @@ impl Filter {
             },
             ..ControlState::default()
         })
+    }
+
+    /// Where the chosen button is among them.
+    pub fn chosen(&self) -> usize {
+        self.chosen
+    }
+
+    /// Chooses the next button, the first after the last.
+    pub fn next(&mut self) {
+        self.chosen = (self.chosen + 1) % self.buttons.len();
     }
 
     /// Chooses `tag`'s button; false for another control.
