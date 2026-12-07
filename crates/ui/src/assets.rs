@@ -1427,10 +1427,11 @@ impl GuiAssets {
     }
 
     fn skin_layout(&self, name: &str) -> Result<Gui, String> {
-        let skin = self
-            .skin
-            .as_ref()
-            .ok_or("the screens need KOTOR 2's layouts")?;
+        // without KOTOR 2, the campaign's own layout
+        let Some(skin) = self.skin.as_ref() else {
+            let own = self.own_layout_name(name);
+            return read_layout(&self.resolver, &own).map_err(|error| format!("{name}: {error}"));
+        };
         let moved = skin::moved(name);
         read_layout(&skin.resolver, &moved).map_err(|error| format!("{name}: {error}"))
     }
@@ -1439,14 +1440,9 @@ impl GuiAssets {
     /// A mod's copy in an override folder hides it, and this reads the
     /// lowest copy instead: the one the game ships.
     pub fn stock_screen_layout(&self, name: &str) -> Result<Gui, String> {
-        let (resolver, file) = if skin::own(name) {
-            (&self.resolver, self.own_layout_name(name))
-        } else {
-            let skin = self
-                .skin
-                .as_ref()
-                .ok_or("the screens need KOTOR 2's layouts")?;
-            (&skin.resolver, skin::moved(name))
+        let (resolver, file) = match &self.skin {
+            Some(skin) if !skin::own(name) => (&skin.resolver, skin::moved(name)),
+            _ => (&self.resolver, self.own_layout_name(name)),
         };
         let found = resolver
             .find(&file, ResType::GUI)

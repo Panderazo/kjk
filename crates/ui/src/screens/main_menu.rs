@@ -172,6 +172,17 @@ impl Screen for MainMenu {
         if gui.find(NEW_CONTENT).is_none() {
             gui.controls.push(new_content());
         }
+        // KOTOR 1's own layout (no KOTOR 2) has five buttons and no Music:
+        // its fourth is Options and its fifth Exit.
+        if gui.find("BTN_MUSIC").is_none() {
+            for control in &mut gui.controls {
+                control.tag = match control.tag.as_str() {
+                    "BTN_OPTIONS" => "BTN_MUSIC".into(),
+                    "BTN_EXIT" => FIFTH.into(),
+                    _ => continue,
+                };
+            }
+        }
     }
 
     fn first_focus(&self) -> Option<&str> {

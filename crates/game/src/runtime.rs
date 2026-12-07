@@ -794,8 +794,8 @@ fn campaign_screens(campaign: vfs::Game) -> Result<GuiAssets, String> {
     )
 }
 
-/// The campaign's screens in KOTOR 2's layouts and art: KOTOR 2 is
-/// required.
+/// The campaign's screens in KOTOR 2's layouts and art; without KOTOR 2,
+/// the campaign's own.
 pub fn skinned(assets: GuiAssets, discovery: &vfs::Discovery) -> Result<GuiAssets, String> {
     skinned_with_profile(assets, discovery, None)
 }
@@ -806,6 +806,10 @@ pub fn skinned_with_profile(
     discovery: &vfs::Discovery,
     profile: Option<&crate::profile::LoadedProfile>,
 ) -> Result<GuiAssets, String> {
+    if discovery.get(vfs::Game::Kotor2).is_none() && assets.game != vfs::Game::Kotor2 {
+        warn!(target: "ui", "KOTOR 2 is not installed: the screens are the campaign's own");
+        return Ok(assets);
+    }
     let overlays = assets.resolver().overlay_dirs.clone();
     let base = skin_resolver_with_profile(discovery, profile, &overlays)?;
     for surface in ui::assets::Surface::ALL {
