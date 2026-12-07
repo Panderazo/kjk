@@ -1013,6 +1013,22 @@ impl Page for Character {
             "LBL_REFLEX_STAT" => text(signed(me.saves[1])),
             "LBL_WILL_STAT" => text(signed(me.saves[2])),
             "LBL_EXPERIENCE_STAT" => text(me.xp.to_string()),
+            // KOTOR 1's own layout: the name, and each class with its level.
+            "LBL_NAME" => ControlState {
+                text: Some(me.name.clone()),
+                ..ControlState::default()
+            },
+            "LBL_CLASS1" | "LBL_CLASS2" | "LBL_LEVEL1" | "LBL_LEVEL2" => {
+                let nth = usize::from(tag.ends_with('2'));
+                match me.classes.get(nth) {
+                    Some((class, _)) if tag.starts_with("LBL_CLASS") => ControlState {
+                        text: Some(class.clone()),
+                        ..ControlState::default()
+                    },
+                    Some((_, level)) => text(level.to_string()),
+                    None => hidden(),
+                }
+            }
             _ => ControlState::default(),
         }
     }

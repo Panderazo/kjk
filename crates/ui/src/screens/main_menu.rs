@@ -172,8 +172,9 @@ impl Screen for MainMenu {
         if gui.find(NEW_CONTENT).is_none() {
             gui.controls.push(new_content());
         }
-        // KOTOR 1's own layout (no KOTOR 2) has five buttons and no Music:
-        // its fourth is Options and its fifth Exit.
+        // KOTOR 1's own layout has five buttons and no Music: its fourth is
+        // Options and its fifth Exit. A sixth goes one step under the
+        // fifth, for Exit when the fifth switches the campaign.
         if gui.find("BTN_MUSIC").is_none() {
             for control in &mut gui.controls {
                 control.tag = match control.tag.as_str() {
@@ -181,6 +182,14 @@ impl Screen for MainMenu {
                     "BTN_EXIT" => FIFTH.into(),
                     _ => continue,
                 };
+            }
+            let fourth = gui.find("BTN_MUSIC").map(|button| button.extent.top);
+            if let (Some(fourth), Some(fifth)) = (fourth, gui.find(FIFTH).cloned()) {
+                let mut sixth = fifth;
+                sixth.tag = SIXTH.into();
+                sixth.id += 1;
+                sixth.extent.top += sixth.extent.top - fourth;
+                gui.controls.push(sixth);
             }
         }
     }

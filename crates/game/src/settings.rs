@@ -1827,6 +1827,7 @@ fn page_keys(page: &str) -> &'static [&'static str] {
             ui::draw::TextScale::SETTING,
             ui::draw::CORNER_NOTICES,
             ui::draw::TARGET_TOP,
+            ui::draw::K1_SCREENS,
         ],
         "options_health_fx" => &[
             ui::draw::LOW_HEALTH_VIGNETTE,

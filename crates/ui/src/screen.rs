@@ -733,6 +733,34 @@ fn full_screen(gui: &Gui) -> bool {
         && gui.extent.height >= KOTOR2_FRAME.1
 }
 
+/// Whether `gui` is a full-screen layout of KOTOR's own, made for 640 × 480.
+fn kotor1_full_screen(gui: &Gui) -> bool {
+    gui.frame() == (640, 480) && gui.extent.width >= 640 && gui.extent.height >= 480
+}
+
+/// KOTOR's own full-screen layout (`kotor1_full_screen`) moved into KOTOR 2's
+/// 800 × 600 frame, every extent a quarter larger. It is then stretched to
+/// the window as KOTOR 2's are (`draw::K1_SCREENS`).
+fn in_kotor2_frame(gui: &mut Gui) {
+    fn walk(control: &mut Control, by: (f32, f32)) {
+        stretched(&mut control.extent, by);
+        for inner in &mut control.children {
+            walk(inner, by);
+        }
+        for inner in (control.proto.as_deref_mut().into_iter()).chain(control.scrollbar.as_deref_mut()) {
+            walk(inner, by);
+        }
+    }
+    let by = (
+        KOTOR2_FRAME.0 as f32 / 640.0,
+        KOTOR2_FRAME.1 as f32 / 480.0,
+    );
+    stretched(&mut gui.extent, by);
+    for control in &mut gui.controls {
+        walk(control, by);
+    }
+}
+
 /// Whether `gui` is a popup of KOTOR 2's: its root is smaller than its
 /// frame, and the frame is no larger than KOTOR 2's 800 × 600 (a message
 /// box, the save name box, the container). KOTOR 2 places a popup in the
@@ -1699,6 +1727,9 @@ impl Stack {
                             Some(Err(why)) => frame.refusals.push(format!("layout {why}")),
                             None => {}
                         }
+                        if assets.own_screens() && kotor1_full_screen(&gui) {
+                            in_kotor2_frame(&mut gui);
+                        }
                         entry.screen.shape_with_tokens(&mut gui, assets.tokens());
                         entry.dock = dock;
                         // The conversation is drawn outside the stack, and
@@ -1772,7 +1803,9 @@ impl Stack {
     /// stack too.
     pub fn step(&mut self, assets: &mut dyn Assets, vm: &ViewModel, input: &UiInput) -> Frame {
         let overrides = crate::draw::kjk_option(&vm.settings, crate::layout_files::OVERRIDES);
-        if assets.set_overrides(overrides) {
+        let own = crate::draw::kjk_option(&vm.settings, crate::draw::K1_SCREENS);
+        let moved = assets.set_own_screens(own);
+        if assets.set_overrides(overrides) | moved {
             for entry in &mut self.entries {
                 entry.gui = None;
                 entry.stretched = None;

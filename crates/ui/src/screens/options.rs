@@ -21,7 +21,7 @@ use fmt_odyssey::gui::Control;
 
 use crate::draw::{
     CORNER_NOTICES, ENEMY_RETICLE, ENEMY_RETICLE_STYLE, IMAGE_ASPECT, INTERACT_RETICLE,
-    INTERACT_RETICLE_STYLE, INTERACTION_STEPPING, LOCK_RETICLE_STYLE, MenuWidth, RETICLE_AWAY,
+    INTERACT_RETICLE_STYLE, INTERACTION_STEPPING, K1_SCREENS, LOCK_RETICLE_STYLE, MenuWidth, RETICLE_AWAY,
     RETICLE_BLASTER, RETICLE_BLASTER_ADS, RETICLE_FIRST_PERSON, RETICLE_FORCE, RETICLE_GRENADE,
     RETICLE_MELEE, SmallFonts, TARGET_TOP, TextScale, Textures,
 };
@@ -1621,7 +1621,7 @@ const PAGES: [Spec; 17] = [
 /// shape, the text size, the text scale, the notifications in the corner,
 /// and the target block at the top centre. Each one is off or at KOTOR 2's
 /// value while its setting is unset.
-const INTERFACE: [Line; 6] = [
+const INTERFACE: [Line; 7] = [
     stepped(
         strings::MENU_WIDTH,
         strings::MENU_WIDTH_HELP,
@@ -1651,6 +1651,7 @@ const INTERFACE: [Line; 6] = [
         strings::CORNER_NOTICES_HELP,
     ),
     ticked_by(TARGET_TOP, strings::TARGET_TOP, strings::TARGET_TOP_HELP),
+    ticked_by(K1_SCREENS, strings::K1_SCREENS, strings::K1_SCREENS_HELP),
 ];
 
 /// The setting that turns aim assist on or off (`game::aim_assist`). It is

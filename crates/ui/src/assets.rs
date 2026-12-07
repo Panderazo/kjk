@@ -350,6 +350,9 @@ pub struct GuiAssets {
     /// during play (`components::datapad::Cache`).
     datapad: crate::components::datapad::Cache,
     skin: Option<Skin>,
+    /// KOTOR's own screens in its campaign, the skin left out
+    /// (`set_own_screens`), and whether they were drawn when last asked.
+    own: (bool, bool),
     /// The install's files, its resolver without a module, and the module
     /// whose own files count too.
     index: Arc<DirIndex>,
@@ -531,6 +534,7 @@ impl GuiAssets {
         let mut assets = GuiAssets {
             game,
             skin: None,
+            own: (false, false),
             index,
             module: None,
             items: BTreeMap::new(),
@@ -921,7 +925,7 @@ impl GuiAssets {
     /// letters as accented Latin ones. Then the campaign's fonts draw every
     /// screen, as its text is most of what the screens show.
     fn font_side(&self, source: Source) -> Source {
-        match &self.skin {
+        match self.skin() {
             Some(skin) if skin.code_page != self.code_page => Source::Campaign,
             _ => self.side(source),
         }
@@ -1100,12 +1104,12 @@ impl GuiAssets {
 
     /// The game the screens' layouts and art come from.
     fn skin_game(&self) -> Game {
-        self.skin.as_ref().map_or(self.game, |skin| skin.game)
+        self.skin().map_or(self.game, |skin| skin.game)
     }
 
     /// The skin when there is one, else the campaign.
     fn side(&self, source: Source) -> Source {
-        if self.skin.is_some() {
+        if self.skin().is_some() {
             source
         } else {
             Source::Campaign
@@ -1113,7 +1117,7 @@ impl GuiAssets {
     }
 
     fn resolver_of(&self, source: Source) -> &Resolver {
-        match (source, &self.skin) {
+        match (source, self.skin()) {
             (Source::Skin, Some(skin)) => &skin.resolver,
             _ => &self.resolver,
         }
@@ -1151,6 +1155,20 @@ impl GuiAssets {
     /// Whether that changed anything.
     pub fn set_overrides(&mut self, on: bool) -> bool {
         std::mem::replace(&mut self.overrides, on) != on
+    }
+
+    /// Draws KOTOR's campaign in KOTOR's own layouts and art when `on`
+    /// (`draw::K1_SCREENS`). True when what is drawn changed, by this or by
+    /// a change of campaign since: the layouts are then read again.
+    pub fn set_own_screens(&mut self, on: bool) -> bool {
+        let drawn = on && self.game == Game::Kotor1;
+        self.own.0 = on;
+        std::mem::replace(&mut self.own.1, drawn) != drawn
+    }
+
+    /// The skin, unless KOTOR's own screens are drawn.
+    fn skin(&self) -> Option<&Skin> {
+        self.skin.as_ref().filter(|_| !(self.own.0 && self.game == Game::Kotor1))
     }
 
     /// Whether kjk's overrides of KOTOR's layouts are applied.
@@ -1428,7 +1446,7 @@ impl GuiAssets {
 
     fn skin_layout(&self, name: &str) -> Result<Gui, String> {
         // without KOTOR 2, the campaign's own layout
-        let Some(skin) = self.skin.as_ref() else {
+        let Some(skin) = self.skin() else {
             let own = self.own_layout_name(name);
             return read_layout(&self.resolver, &own).map_err(|error| format!("{name}: {error}"));
         };
@@ -1440,7 +1458,7 @@ impl GuiAssets {
     /// A mod's copy in an override folder hides it, and this reads the
     /// lowest copy instead: the one the game ships.
     pub fn stock_screen_layout(&self, name: &str) -> Result<Gui, String> {
-        let (resolver, file) = match &self.skin {
+        let (resolver, file) = match self.skin() {
             Some(skin) if !skin::own(name) => (&skin.resolver, skin::moved(name)),
             _ => (&self.resolver, self.own_layout_name(name)),
         };
@@ -2468,6 +2486,14 @@ pub trait Assets: Textures {
     fn set_overrides(&mut self, _on: bool) -> bool {
         false
     }
+    /// Draws KOTOR's campaign in its own screens (`GuiAssets::set_own_screens`).
+    fn set_own_screens(&mut self, _on: bool) -> bool {
+        false
+    }
+    /// Whether KOTOR's campaign is drawn in its own screens now.
+    fn own_screens(&self) -> bool {
+        false
+    }
     /// Whether the layout `name` read from `source` (`layout`) is a mod's
     /// (`Resolved::is_mod`), which the stack stretches plainly as KOTOR 2
     /// does, its pictures not kept in shape (`screen::stretch`).
@@ -2534,6 +2560,14 @@ impl Assets for GuiAssets {
     fn set_overrides(&mut self, on: bool) -> bool {
         GuiAssets::set_overrides(self, on)
     }
+
+    fn set_own_screens(&mut self, on: bool) -> bool {
+        GuiAssets::set_own_screens(self, on)
+    }
+
+    fn own_screens(&self) -> bool {
+        self.own.1
+    }
 }
 
 impl Textures for GuiAssets {
@@ -2553,7 +2587,7 @@ impl Textures for GuiAssets {
     }
 
     fn text(&self, source: Source, strref: u32) -> Option<Vec<u8>> {
-        let tlk = match (source, &self.skin) {
+        let tlk = match (source, self.skin()) {
             (Source::Skin, Some(skin)) => skin.tlk.as_ref(),
             _ => self.tlk.as_ref(),
         };

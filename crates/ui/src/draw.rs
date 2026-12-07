@@ -662,6 +662,10 @@ pub fn vanilla_reticle(settings: &std::collections::BTreeMap<String, String>) ->
 pub fn interact_dot(settings: &std::collections::BTreeMap<String, String>) -> bool {
     settings.get(INTERACT_RETICLE_STYLE).map(String::as_str) == Some("dot")
 }
+/// The setting of kjk's Interface option "KOTOR's own screens": `true` draws
+/// the KOTOR campaign's screens in KOTOR's own layouts and art. `false`
+/// draws them in KOTOR 2's, coloured as KOTOR's, as kjk always did.
+pub const K1_SCREENS: &str = "display.k1_screens";
 
 /// Whether kjk's own Interface option `key` is on in `settings`. Each one is
 /// off unless its setting says `true`, so that an unset setting behaves as

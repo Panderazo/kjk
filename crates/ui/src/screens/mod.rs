@@ -523,7 +523,36 @@ pub(crate) fn copy_beside<'g>(
         tag: tag.into(),
         ..original.clone()
     };
-    copy.extent.left = original.extent.left + original.extent.width + gap;
+    // Right of it; where that leaves the layout (KOTOR 1's own layouts),
+    // left of it where nothing is, else above it.
+    let at = |left: i32, top: i32| fmt_odyssey::gui::Rect {
+        left,
+        top,
+        ..original.extent
+    };
+    let (extent, width, height) = (original.extent, original.extent.width, original.extent.height);
+    let places = [
+        at(extent.left + width + gap, extent.top),
+        at(extent.left - gap - width, extent.top),
+        at(extent.left, extent.top - gap - height),
+    ];
+    let free = |rect: &fmt_odyssey::gui::Rect| {
+        let inside = rect.left >= gui.extent.left
+            && rect.left + rect.width <= gui.extent.left + gui.extent.width
+            && rect.top >= gui.extent.top;
+        let meets = |other: &fmt_odyssey::gui::Rect| {
+            rect.left < other.left + other.width
+                && other.left < rect.left + rect.width
+                && rect.top < other.top + other.height
+                && other.top < rect.top + rect.height
+        };
+        let small = |other: &fmt_odyssey::gui::Rect| other.width < gui.extent.width / 2;
+        (inside, !gui.controls.iter().any(|control| small(&control.extent) && meets(&control.extent)))
+    };
+    copy.extent = match free(&places[0]) {
+        (true, _) => places[0],
+        _ => places[1..].iter().copied().find(|place| free(place) == (true, true)).unwrap_or(places[0]),
+    };
     if let Some(links) = copy.moveto.as_mut() {
         links.left = original.id;
         links.right = original.id;

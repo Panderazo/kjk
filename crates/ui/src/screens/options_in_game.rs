@@ -104,6 +104,28 @@ impl Page for OptionsInGame {
             }
         }
         crate::screens::copy_below(gui, "BTN_SOUND", INTERFACE);
+        // KOTOR 1's own layout has no room under its buttons: the column is
+        // spaced evenly down to the description box's bottom.
+        let Some(floor) = gui.find("LB_DESC").map(|desc| desc.extent.top + desc.extent.height) else {
+            return;
+        };
+        let mut column: Vec<&mut fmt_odyssey::gui::Control> = (gui.controls.iter_mut())
+            .filter(|control| control.extent.left == left && control.tag.starts_with("BTN_"))
+            .collect();
+        column.sort_by_key(|control| control.extent.top);
+        let (Some(first), Some(last)) = (column.first(), column.last()) else {
+            return;
+        };
+        let (top, bottom) = (first.extent.top, last.extent.top + last.extent.height);
+        // a few pixels over are KOTOR 2's own layout
+        if bottom <= floor + 10 {
+            return;
+        }
+        let pitch = (floor - top) / column.len() as i32;
+        for (nth, control) in column.into_iter().enumerate() {
+            control.extent.top = top + nth as i32 * pitch;
+            control.extent.height = control.extent.height.min(pitch - 2);
+        }
     }
 }
 
