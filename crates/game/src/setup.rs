@@ -31,26 +31,29 @@ use crate::settings::{Settings, install_key};
 /// The setting saying the setup was done.
 const DONE: &str = "setup.done";
 
-/// The required games (`Kotor1` for campaign data import, `Kotor2` for the
-/// menus' skin). Jedi Academy is optional and unlocks real-time combat.
-const REQUIRED_GAMES: [Game; 2] = [Game::Kotor1, Game::Kotor2];
+/// Whether kjk can play with the games found: KOTOR, KOTOR II or both.
+/// Jedi Academy brings real-time combat; without it kjk plays Classic
+/// KOTOR. Without KOTOR II, KOTOR keeps its own screens.
+pub fn playable(discovery: &Discovery) -> bool {
+    discovery.get(Game::Kotor1).is_some() || discovery.get(Game::Kotor2).is_some()
+}
 
 /// The games as the setup lists them: their names and what each brings.
 const GAMES: [(Game, &str, &str); 3] = [
     (
         Game::Kotor1,
         "Star Wars: Knights of the Old Republic",
-        "Required. The campaign, its worlds, story and dialogue.",
+        "The first campaign, its worlds, story and dialogue.",
     ),
     (
         Game::Kotor2,
         "Star Wars: Knights of the Old Republic II",
-        "Required. The look of the menus and the TSL campaign.",
+        "The second campaign, and the look of the menus of both.",
     ),
     (
         Game::JediAcademy,
         "Star Wars Jedi Knight: Jedi Academy",
-        "Optional. Unlocks real-time combat, lightsabers and the Force. Without it, kjk plays Classic KOTOR.",
+        "Optional. Real-time combat, lightsabers and the Force. Without it, kjk plays Classic KOTOR.",
     ),
 ];
 
@@ -70,16 +73,13 @@ const READY_SECONDS: f32 = 1.0;
 /// This run's setup finished: the program starts again (`restart`).
 static FINISHED: AtomicBool = AtomicBool::new(false);
 
-/// Whether the setup comes before the menu: a required game (KOTOR or
-/// KOTOR II) is not found, or the setup was never done. Jedi Academy is
-/// optional.
+/// Whether the setup comes before the menu: the games found cannot be
+/// played (`playable`), or the setup was never done.
 pub fn needed(discovery: &Discovery) -> bool {
     if Settings::load().value(DONE).is_none() {
         return true;
     }
-    REQUIRED_GAMES
-        .iter()
-        .any(|game| discovery.get(*game).is_none())
+    !playable(discovery)
 }
 
 /// Whether this run's setup finished.
@@ -202,9 +202,7 @@ impl Setup {
     }
 
     fn required_found(&self) -> bool {
-        REQUIRED_GAMES
-            .iter()
-            .all(|game| self.discovery.get(*game).is_some())
+        playable(&self.discovery)
     }
 
     /// The buttons on the screen, in the order focus moves through them.
@@ -384,7 +382,7 @@ fn build(
                 .with_children(|page| {
                     page.spawn(text("kjk", 40.0, TEXT));
                     page.spawn(text(
-                        "kjk needs your own copies of KOTOR and KOTOR II. Jedi Academy is optional (for real-time combat). kjk never changes their files.",
+                        "kjk needs your own copy of KOTOR, KOTOR II or both. Jedi Academy is optional: with it kjk plays real-time combat, without it Classic KOTOR. kjk never changes their files.",
                         17.0,
                         DIM,
                     ));
@@ -790,14 +788,18 @@ fn import(sender: &Sender<Step>) -> Result<(), String> {
         let ja = crate::installs::open(&discovery, Game::JediAcademy)?;
         detail(format!("{} files", ja.index.len()));
     }
-    begin("Reading KOTOR II's files");
-    let k2 = crate::installs::open(&discovery, Game::Kotor2)?;
-    k2.base()?;
-    detail(format!("{} files", k2.index.len()));
-    begin("Reading KOTOR's files and its templates and voices (the first time takes longest)");
-    let anims = Arc::new(sim::motion::AnimTable::stand_in());
-    let installer = crate::lifecycle::Installer::without_import(&discovery, Game::Kotor1, anims)?;
-    crate::import_verbs::prepare(&installer, false, &mut |line| detail(line))?;
+    if discovery.get(Game::Kotor2).is_some() {
+        begin("Reading KOTOR II's files");
+        let k2 = crate::installs::open(&discovery, Game::Kotor2)?;
+        k2.base()?;
+        detail(format!("{} files", k2.index.len()));
+    }
+    if discovery.get(Game::Kotor1).is_some() {
+        begin("Reading KOTOR's files and its templates and voices (the first time takes longest)");
+        let anims = Arc::new(sim::motion::AnimTable::stand_in());
+        let installer = crate::lifecycle::Installer::without_import(&discovery, Game::Kotor1, anims)?;
+        crate::import_verbs::prepare(&installer, false, &mut |line| detail(line))?;
+    }
     Ok(())
 }
 
