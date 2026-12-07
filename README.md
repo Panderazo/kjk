@@ -18,7 +18,7 @@ kjk reads data from game installs you already own. **No game files are included.
 
 ## How to play
 
-1. **Install the games:** Own and install **KOTOR 1** and/or **KOTOR II** (Steam and GOG installs are detected automatically).
+1. **Install the games:** Own and install **KOTOR 1** and/or **KOTOR II** (Steam and GOG installs are detected automatically). **Jedi Academy** is optional: with it, kjk plays real-time lightsaber combat, and without it, Classic KOTOR combat. Without KOTOR II, the KOTOR 1 campaign uses KOTOR 1's own menus.
 2. **Download the launcher:** Get it for Windows, macOS, or Linux from [kjkengine.com](https://kjkengine.com) and unzip it.
 3. **Press Play:** The launcher finds your games, downloads kjk, and keeps it updated.
 
