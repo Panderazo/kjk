@@ -243,6 +243,10 @@ impl<P: Page> Screen for Tab<P> {
 /// better. In a taller window they grow with the layout. They are never
 /// taller than the layout's row.
 pub fn line_rows(gui: &mut Gui, textures: &mut dyn Textures, source: Source, tags: &[&str]) {
+    // KOTOR's own layouts paint their rows' places into the background
+    if textures.own_screens() {
+        return;
+    }
     let physical = gui.extent.height as f32 / textures.sizing().pixel.max(f32::EPSILON);
     let grow = (physical / 600.0 / 1.5).max(1.0) * 1.2;
     for list in gui.controls.iter_mut().filter(|list| tags.contains(&list.tag.as_str())) {

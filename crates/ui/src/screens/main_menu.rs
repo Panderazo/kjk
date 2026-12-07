@@ -185,11 +185,21 @@ impl Screen for MainMenu {
             }
             let fourth = gui.find("BTN_MUSIC").map(|button| button.extent.top);
             if let (Some(fourth), Some(fifth)) = (fourth, gui.find(FIFTH).cloned()) {
+                let pitch = fifth.extent.top - fourth;
                 let mut sixth = fifth;
                 sixth.tag = SIXTH.into();
                 sixth.id += 1;
-                sixth.extent.top += sixth.extent.top - fourth;
+                sixth.extent.top += pitch;
                 gui.controls.push(sixth);
+                // The buttons' backing, a picture of five bands, gets a
+                // sixth: a copy a button lower, behind it, whose last band
+                // shows under it.
+                if let Some(at) = gui.controls.iter().position(|control| control.tag == "LBL_MENUBG") {
+                    let mut below = gui.controls[at].clone();
+                    below.tag = "LBL_MENUBG_SIXTH".into();
+                    below.extent.top += pitch;
+                    gui.controls.insert(at, below);
+                }
             }
         }
     }

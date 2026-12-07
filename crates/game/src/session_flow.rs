@@ -329,6 +329,7 @@ fn show_loading(ui: &mut Ui, image: Option<String>) {
     ui.vm.session = SessionView {
         image,
         version: std::mem::take(&mut ui.vm.session.version),
+        campaign: ui.vm.session.campaign,
         ..SessionView::default()
     };
     ui.stack.clear();

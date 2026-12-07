@@ -2490,10 +2490,6 @@ pub trait Assets: Textures {
     fn set_own_screens(&mut self, _on: bool) -> bool {
         false
     }
-    /// Whether KOTOR's campaign is drawn in its own screens now.
-    fn own_screens(&self) -> bool {
-        false
-    }
     /// Whether the layout `name` read from `source` (`layout`) is a mod's
     /// (`Resolved::is_mod`), which the stack stretches plainly as KOTOR 2
     /// does, its pictures not kept in shape (`screen::stretch`).
@@ -2564,15 +2560,15 @@ impl Assets for GuiAssets {
     fn set_own_screens(&mut self, on: bool) -> bool {
         GuiAssets::set_own_screens(self, on)
     }
-
-    fn own_screens(&self) -> bool {
-        self.own.1
-    }
 }
 
 impl Textures for GuiAssets {
     fn tokens(&self) -> &crate::tokens::UiTokens {
         &self.tokens
+    }
+
+    fn own_screens(&self) -> bool {
+        self.own.1
     }
 
     fn scene(&mut self, view: &SceneView) -> Option<TextureId> {

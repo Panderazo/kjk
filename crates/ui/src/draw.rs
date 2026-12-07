@@ -781,6 +781,11 @@ pub fn window_to_layout(
 /// What painting needs of the textures: numbers for names, sizes, fonts,
 /// each read from the install `source` says.
 pub trait Textures {
+    /// Whether KOTOR's campaign is drawn in its own screens now
+    /// (`draw::K1_SCREENS`).
+    fn own_screens(&self) -> bool {
+        false
+    }
     /// The texture of a resource name, loading it on first use; `None`
     /// when it does not resolve.
     fn texture(&mut self, source: Source, name: &str) -> Option<TextureId>;
