@@ -2062,6 +2062,20 @@ pub fn row_height(
     height.max((lines as f32 * font.line_height() + frame).ceil() as i32)
 }
 
+/// How tall a row of one line is in `proto`'s font, as KOTOR 2 draws its
+/// menus' lists: the line, and two thirds of the prototype's border above
+/// and below it (a 16-pixel line in a border of 16 makes a 37-pixel row).
+/// None when the prototype has no font.
+pub fn line_height(textures: &mut dyn Textures, source: Source, proto: &Control) -> Option<i32> {
+    let font = proto.text.as_ref()?.font.clone();
+    let (_, font) = font_at(textures, source, &font, proto.own.text_size.unwrap_or(1.0))?;
+    let frame = proto
+        .border
+        .as_ref()
+        .map_or(0.0, |border| 4.0 / 3.0 * dimension(&*textures, border));
+    Some((font.line_height() + frame).ceil() as i32)
+}
+
 /// The font `name`, read from `source`, at `size` times its own size
 /// (`Own::text_size`).
 ///

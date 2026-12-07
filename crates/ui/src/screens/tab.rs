@@ -68,6 +68,9 @@ pub trait Page: Send + Sync {
     }
     /// Its layout at the size it is drawn (`Screen::fit_drawn`).
     fn fit_drawn(&mut self, _gui: &mut Gui) {}
+    /// Its lists whose rows are one line of text tall, as KOTOR 2 draws
+    /// them, rather than the layout's taller row stretched to the window.
+    const LINE_ROWS: &'static [&'static str] = &[];
     /// Its layout must be shaped again (`Screen::reshapes`).
     fn reshapes(&mut self) -> bool {
         false
@@ -212,7 +215,8 @@ impl<P: Page> Screen for Tab<P> {
         self.page.reshapes()
     }
 
-    fn fit_drawn(&mut self, gui: &mut Gui, _: &mut dyn Textures, _: Source) {
+    fn fit_drawn(&mut self, gui: &mut Gui, textures: &mut dyn Textures, source: Source) {
+        line_rows(gui, textures, source, P::LINE_ROWS);
         self.page.fit_drawn(gui);
     }
 
@@ -230,6 +234,18 @@ impl<P: Page> Screen for Tab<P> {
 
     fn left(&mut self, tag: &str) {
         self.page.left(tag);
+    }
+}
+
+/// The rows of lists `tags` made one line of their font tall, never taller
+/// than the layout's row (`paint::line_height`).
+pub fn line_rows(gui: &mut Gui, textures: &mut dyn Textures, source: Source, tags: &[&str]) {
+    for list in gui.controls.iter_mut().filter(|list| tags.contains(&list.tag.as_str())) {
+        if let Some(proto) = list.proto.as_deref_mut()
+            && let Some(line) = crate::paint::line_height(textures, source, proto)
+        {
+            proto.extent.height = proto.extent.height.min(line);
+        }
     }
 }
 
