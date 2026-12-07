@@ -718,6 +718,17 @@ pub struct Inventory {
     /// The list's cursor was put on the wanted item (`cursor_to`).
     placed: bool,
     anew: bool,
+    /// KOTOR 1's own layout's words (`read_words`): its title, "Show:"
+    /// and each filter's name. None in KOTOR 2's layout.
+    kotor1: Option<(Vec<u8>, Vec<u8>, Vec<Vec<u8>>)>,
+}
+
+/// A label's words as they are, already in the talk table's bytes.
+fn text_bytes(words: Vec<u8>) -> ControlState {
+    ControlState {
+        text: Some(words),
+        ..ControlState::default()
+    }
 }
 
 impl Default for Inventory {
@@ -729,6 +740,7 @@ impl Default for Inventory {
             wanted: None,
             placed: false,
             anew: false,
+            kotor1: None,
         }
     }
 }
@@ -786,6 +798,17 @@ impl Page for Inventory {
             .into_iter()
             .map(|owned| owned.entry.clone())
             .collect();
+        // KOTOR 1's title names the filter shown, and its one button the
+        // filter it shows next.
+        if let Some((title, show, names)) = &self.kotor1 {
+            let name = |at: usize| names.get(at % names.len().max(1)).cloned().unwrap_or_default();
+            let at = self.filter.chosen();
+            match tag {
+                "LBL_INV" => return text_bytes([title.as_slice(), b" - ", &name(at)].concat()),
+                "BTN_QUESTITEMS" => return text_bytes([show.as_slice(), b" ", &name(at + 1)].concat()),
+                _ => {}
+            }
+        }
         match tag {
             "LB_ITEMS" => rows(&items, self.chosen(&me)),
             "LB_DESCRIPTION" => described(items.get(self.chosen(&me).unwrap_or(self.pointed)), &[]),
@@ -796,7 +819,13 @@ impl Page for Inventory {
     }
 
     fn press(&mut self, tag: &str, vm: &ViewModel, out: &mut Vec<Intent>) {
-        if self.filter.press(tag) {
+        if tag == "BTN_QUESTITEMS" && self.kotor1.is_some() {
+            self.filter.next();
+            self.selected = None;
+            self.wanted = None;
+            self.pointed = 0;
+            self.anew = true;
+        } else if self.filter.press(tag) {
             self.selected = None;
             self.wanted = None;
             self.pointed = 0;
@@ -837,6 +866,19 @@ impl Page for Inventory {
 
     fn primary(&self, list: &str) -> Option<&'static str> {
         (list == "LB_ITEMS").then_some("BTN_USEITEM")
+    }
+
+    /// KOTOR 1's own layout (one button for its filters, no button for
+    /// each) takes its filters and their words; KOTOR 2's keeps its own.
+    fn read_words(&mut self, gui: &Gui, textures: &mut dyn crate::draw::Textures) {
+        let kotor1 = gui.find("BTN_QUESTITEMS").is_some() && gui.find("BTN_ALL").is_none();
+        if kotor1 == self.kotor1.is_some() {
+            return;
+        }
+        let word = |strref: u32| textures.text(crate::skin::Source::Campaign, strref).unwrap_or_default();
+        self.kotor1 = kotor1.then(|| (word(32171), word(42359), filter::KOTOR1_NAMES.iter().map(|&strref| word(strref)).collect()));
+        self.filter = Filter::new(if kotor1 { filter::KOTOR1_INVENTORY } else { filter::INVENTORY });
+        self.anew = true;
     }
 
     fn first_focus(&self) -> Option<&str> {
@@ -1008,6 +1050,14 @@ impl Page for Character {
                 .map_or_else(hidden, |style| text(Character::ai_style(style))),
             "LBL_VITALITY_STAT" => text(vitality(&me)),
             "LBL_DEFENSE_STAT" => text(me.defence.to_string()),
+            // KOTOR 1 shows no Force row for a character with no Force points
+            "LBL_FORCE" | "LBL_FORCE_STAT"
+                if me.fp.1 == 0
+                    && vm.session.campaign == Some(vfs::Game::Kotor1)
+                    && crate::draw::kjk_option(&vm.settings, crate::draw::K1_SCREENS) =>
+            {
+                hidden()
+            }
             "LBL_FORCE_STAT" => text(format!("{}/{}", me.fp.0, me.fp.1)),
             "LBL_FORTITUDE_STAT" => text(signed(me.saves[0])),
             "LBL_REFLEX_STAT" => text(signed(me.saves[1])),

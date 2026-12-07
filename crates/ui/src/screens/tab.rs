@@ -80,6 +80,9 @@ pub trait Page: Send + Sync {
     /// Its layout once shaped, in KOTOR 2's 800 × 600 frame before the
     /// stack stretches it to the window (`Screen::fit_read`).
     fn fit_read(&mut self, _gui: &Gui) {}
+    /// Its layout as read, with the words of the campaign's talk table at
+    /// hand (`Screen::fit_read`).
+    fn read_words(&mut self, _gui: &Gui, _textures: &mut dyn Textures) {}
     /// The focus (the pointer's, or the keys') came to `tag`, or left it
     /// (`Screen::focused`, `Screen::left`).
     fn focused(&mut self, _tag: &str, _vm: &ViewModel) {}
@@ -224,8 +227,9 @@ impl<P: Page> Screen for Tab<P> {
         self.page.pointer(pointer, vm, out);
     }
 
-    fn fit_read(&mut self, gui: &mut Gui, _: &mut dyn Textures, _: Source) {
+    fn fit_read(&mut self, gui: &mut Gui, textures: &mut dyn Textures, _: Source) {
         self.page.fit_read(gui);
+        self.page.read_words(gui, textures);
     }
 
     fn focused(&mut self, tag: &str, vm: &ViewModel) {
