@@ -49,11 +49,11 @@ fn gff(bytes: &[u8], what: &str) -> Result<GffStruct, String> {
 
 fn text(value: Option<&GffValue>) -> String {
     match value {
-        Some(GffValue::String(bytes) | GffValue::ResRef(bytes)) => String::from_utf8_lossy(bytes).into_owned(),
+        Some(GffValue::String(bytes) | GffValue::ResRef(bytes)) => fmt_odyssey::code_page(bytes),
         Some(GffValue::LocString(loc)) => loc
             .strings
             .first()
-            .map(|(_, bytes)| String::from_utf8_lossy(bytes).into_owned())
+            .map(|(_, bytes)| fmt_odyssey::code_page(bytes))
             .unwrap_or_default(),
         _ => String::new(),
     }
@@ -239,6 +239,8 @@ fn character(c: &GffStruct) -> StoryCharacter {
 #[derive(Default)]
 struct Extras {
     solo: bool,
+    /// When the original was saved (Unix seconds).
+    saved: u64,
     unspent: Vec<(Option<u8>, u8)>,
 }
 
@@ -246,11 +248,16 @@ fn story(folder: &Path, upgrades: &Upgrades) -> Result<(Story, String, Vec<Strin
     let mut extras = Extras::default();
     let mut notes = Vec::new();
     let nfo = gff(&read(&folder.join("savenfo.res"))?, "savenfo.res")?;
+    // a FILETIME: 100 ns steps since 1601
+    extras.saved = u64::try_from(int(&nfo, "TIMESTAMP") / 10_000_000 - 11_644_473_600).unwrap_or(0);
     let module = text(nfo.get("LASTMODULE")).to_ascii_lowercase();
     if module.is_empty() {
         return Err("savenfo.res names no module".to_string());
     }
-    let name = text(nfo.get("SAVEGAMENAME"));
+    let name = match text(nfo.get("SAVEGAMENAME")) {
+        name if name.is_empty() => "Autosave".to_string(),
+        name => name,
+    };
     let area = text(nfo.get("AREANAME"));
     let globals_gff = gff(&read(&folder.join("GLOBALVARS.res"))?, "GLOBALVARS.res")?;
     let table = gff(&read(&folder.join("PARTYTABLE.res"))?, "PARTYTABLE.res")?;
@@ -589,6 +596,7 @@ pub fn import_with(installer: &Installer, folder: &Path, root: Option<&Path>, sl
     let resolver = installer.resolver(&text(nfo.get("LASTMODULE")).to_ascii_lowercase())?;
     let upgrades = Upgrades(resolver.read("upgrade", ResType::TWO_DA).and_then(|bytes| TwoDa::parse(&bytes).ok()));
     let (mut story, title, mut notes, extras) = story(folder, &upgrades)?;
+    let saved = extras.saved;
     let archive = read(&folder.join("SAVEGAME.sav"))?;
     for (module, kind, data) in entries(&archive, "SAVEGAME.sav")? {
         if kind != ResType::SAV {
@@ -685,7 +693,7 @@ pub fn import_with(installer: &Installer, folder: &Path, root: Option<&Path>, sl
         name: format!("Imported: {title}"),
         module: story.place.module.clone(),
         area: title,
-        saved: saves::now(),
+        saved: if saved > 0 { saved } else { saves::now() },
         seats: 1,
         character: None,
         blake3: None,
@@ -728,8 +736,9 @@ pub struct ImportedAll {
 }
 
 /// Every original KOTOR II save imported into `root` that is not yet, or
-/// was saved again since; one imported before is written over its own save.
-pub fn import_all(discovery: &vfs::Discovery, root: &Path) -> Result<ImportedAll, String> {
+/// was saved again since (with `again`, every one); one imported before is
+/// written over its own save.
+pub fn import_all(discovery: &vfs::Discovery, root: &Path, again: bool) -> Result<ImportedAll, String> {
     let kotor2 = discovery.get(vfs::Game::Kotor2).ok_or("KOTOR II is not installed")?;
     let originals = kotor2.root.join("saves");
     let mut folders: Vec<PathBuf> = std::fs::read_dir(&originals)
@@ -755,6 +764,7 @@ pub fn import_all(discovery: &vfs::Discovery, root: &Path) -> Result<ImportedAll
         let before = remembered.saves.get(&name).cloned();
         if let Some((at, id)) = &before
             && *at == written
+            && !again
             && root.join(id).is_dir()
         {
             done.unchanged += 1;
