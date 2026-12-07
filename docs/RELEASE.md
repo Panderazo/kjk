@@ -400,8 +400,8 @@ Nothing is written next to the program or into a game's folder.
 - **Linux and the Steam Deck** have not been played on; CI builds the
   Linux package and starts it. The Deck's Game Mode
   folder dialog depends on its desktop portal; Type path is the fallback.
-- **KOTOR II** is required for the menus' look; making it optional (KOTOR's
-  own menus) would let more players in.
+- **KOTOR II** is optional: without it the KOTOR 1 campaign draws KOTOR 1's
+  own menus. These are less tested than the KOTOR II style menus.
 - **Movies** need `ffmpeg` on the `PATH`; without it they are skipped.
 - **DLSS from a release package.** A local build has run DLAA and the four
   DLSS modes on an RTX 4070 Ti SUPER. No release package has been played
