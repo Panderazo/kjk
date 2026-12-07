@@ -36,7 +36,7 @@ const GAMES: [(Game, &str, &str); 3] = [
     (
         Game::Kotor1,
         "Star Wars: Knights of the Old Republic",
-        "Optional: the first campaign, its worlds, story and dialogue.",
+        "The first campaign: its worlds, story and dialogue.",
     ),
     (
         Game::JediAcademy,
@@ -46,7 +46,7 @@ const GAMES: [(Game, &str, &str); 3] = [
     (
         Game::Kotor2,
         "Star Wars: Knights of the Old Republic II",
-        "The second campaign, and the screens of both.",
+        "The second campaign, and its look for the screens of both.",
     ),
 ];
 
@@ -85,10 +85,11 @@ pub fn needed_for_profile(discovery: &Discovery, odyssey_only: bool) -> bool {
     }
 }
 
-/// Whether kjk can play with the games found: Jedi Academy and KOTOR II,
-/// whose screens every campaign uses; KOTOR adds its campaign.
+/// Whether kjk can play with the games found: Jedi Academy and KOTOR, KOTOR
+/// II or both. Without KOTOR II, KOTOR keeps its own screens.
 pub fn playable(discovery: &Discovery) -> bool {
-    discovery.get(Game::JediAcademy).is_some() && discovery.get(Game::Kotor2).is_some()
+    discovery.get(Game::JediAcademy).is_some()
+        && (discovery.get(Game::Kotor1).is_some() || discovery.get(Game::Kotor2).is_some())
 }
 
 /// Whether this run's setup finished.
@@ -383,8 +384,8 @@ fn build(
                 .with_children(|page| {
                     page.spawn(text("kjk", 40.0, TEXT));
                     page.spawn(text(
-                        "kjk needs your own copies of Jedi Academy and KOTOR II, and plays \
-                         KOTOR's campaign too when it is there. It never changes their files.",
+                        "kjk needs your own copies of Jedi Academy and of KOTOR, KOTOR II or \
+                         both. It never changes their files.",
                         17.0,
                         DIM,
                     ));
@@ -498,8 +499,8 @@ fn footer(page: &mut ChildSpawnerCommands, setup: &Setup) {
                      {store} (a few seconds; later starts skip it)."
                 )
             } else {
-                "Locate Jedi Academy and KOTOR II. Steam and GOG installs are found by \
-                 themselves."
+                "Locate Jedi Academy and at least one KOTOR game. Steam and GOG installs are \
+                 found by themselves."
                     .to_string()
             };
             page.spawn(text(note, 15.0, DIM));
