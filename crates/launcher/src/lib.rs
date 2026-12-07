@@ -1448,7 +1448,7 @@ fn dispatch(cli: Cli, size: (u32, u32)) -> ExitCode {
                     .clone()
                     .or_else(kjk_game::save_view::folder)
                     .ok_or_else(|| "no saves folder for kjk".to_string())
-                    .and_then(|root| kjk_game::original_saves::import_all(&discovery, &root, again))
+                    .and_then(|root| kjk_game::original_saves::import_all(&discovery, &root, again, &Default::default()))
                     .map(|done| {
                         for (name, id) in &done.imported {
                             outln!("{name}: save {id}");
