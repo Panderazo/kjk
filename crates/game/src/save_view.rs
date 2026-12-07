@@ -470,7 +470,7 @@ fn act(
                     ui.vm.importing = true;
                     let task = AsyncComputeTaskPool::get().spawn(async move {
                         let root = folder().ok_or_else(|| "no folder for saves here".to_string())?;
-                        crate::original_saves::import_all(&crate::discover(), &root)
+                        crate::original_saves::import_all(&crate::discover(), &root, false)
                     });
                     importing.0 = Some(task);
                 }
