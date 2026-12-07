@@ -105,7 +105,7 @@ pub enum Click {
     Portrait(u32),
     /// The minimap (`hud::minimap_at`): the map page.
     Map,
-    /// The solo mode button (`hud::solo_at`): the end of solo mode.
+    /// The solo mode button (`hud::solo_at`): solo mode on or off.
     Solo,
     /// A mod button with `on_press = "<sim_mod_id>:<input_id>"` on the HUD.
     ModInput { mod_id: String, input_id: String },
@@ -517,6 +517,7 @@ impl Hud {
             extras: (vm.hud.as_ref())
                 .map_or([false; 2], |hud| hud.extra().map(|slot| slot.is_some())),
             classic: hud::classic(vm),
+            toggles: hud::toggles_shown(vm),
         };
         let (layout, source, _) = self.layout()?;
         if let Some((last, placed)) = &self.placed
@@ -531,7 +532,9 @@ impl Hud {
         }
         if !from.classic {
             hud::bar_extra(&mut gui, from.slots, from.extras);
-            hud::solo_beside_portrait(&mut gui);
+            if !from.toggles {
+                hud::solo_beside_portrait(&mut gui);
+            }
         }
         if from.cross {
             hud::bar_cross(&mut gui);
