@@ -75,9 +75,37 @@ in the catalogue names a function of its own module in its entry
 The skin (`ui::skin`): a KOTOR 1 campaign's screens are KOTOR 2's layouts
 and art, recoloured to KOTOR 1's colours ("blue steel": brass to blue
 metal, KOTOR 2's greens and teals to KOTOR 1's blue, its palette onto
-KOTOR 1's). KOTOR 2 is required: without it the screens are not drawn,
-and the log says why. KOTOR 2 is read as installed, `override/` included
+KOTOR 1's). KOTOR 2 is read as installed, `override/` included
 (restored content such as TSLRCM).
+
+KOTOR 2 is optional. Without it, the KOTOR 1 campaign draws its screens in
+KOTOR 1's own layouts and art (`runtime::skinned`, `skin_layout`), and the
+log says so. With both games installed, the Interface option "KOTOR's own
+screens" (`display.k1_screens`) does the same while it is on. It is off by
+default. KOTOR 2's campaign always draws its own screens.
+
+- KOTOR 1's full-screen layouts are made for a 640 × 480 frame. In its own
+  screens each one is first moved into KOTOR 2's 800 × 600 frame, every
+  extent a quarter larger (`screen::in_kotor2_frame`), and then stretched to
+  the window as KOTOR 2's layouts are. Its pictures stretch with its
+  controls and never keep their shape, because KOTOR 1's backgrounds have
+  the places of the list rows painted in.
+- KOTOR 1's list rows keep the layout's height for the same reason.
+  KOTOR 2's menu lists (inventory, equipment, abilities, journal) draw
+  each row one line of text tall, a fifth taller than KOTOR 2 draws it,
+  and the rows grow with the layout above 1600 × 900 (`tab::line_rows`).
+- KOTOR 1's main menu has five buttons, and kjk needs six when both games
+  are installed (the sixth switches the campaign). The backing picture
+  is drawn in two pieces, cut between its third band and its fourth, so
+  it shows six bands (`ControlState::fill_uv`).
+- In KOTOR 1's own pages the menu bar's fifth tab opens the messages, as
+  its icon says. The two other members' portraits are buttons that show
+  their pages. The right arrow beside them is the left one mirrored.
+- The HUD shows KOTOR 1's three toggles in their frame. Solo mode and
+  stealth are dimmed while off and lit while on, and a click turns either
+  on or off. Pause is greyed, because kjk has no pause.
+- The inventory's one filter button steps through KOTOR 1's filters (all,
+  equippable, usable, quest items), in KOTOR 1's own words.
 
 - A screen names its KOTOR 1 layout; `skin::moved` gives KOTOR 2's in its
   place: the same name with `_p`, but for the three KOTOR 2 named apart
@@ -895,7 +923,7 @@ Running and checking:
   value, and the last value wraps to the first. Left and Right on the
   keyboard and the pad step it back and on while it is the list's cursor
   row. The Feedback page itself is KOTOR 2's and is unchanged. The
-  Interface page's eight rows are all deliberate additions to KOTOR 2:
+  Interface page's rows are all deliberate additions to KOTOR 2:
   - Menu width (`display.menu_width`): Fill the screen, Up to 16:9 or 4:3.
   - Maintain image aspect ratio (`display.image_aspect`).
   - Text size (`display.small_fonts`): KOTOR 2's "Use Small Fonts", which
@@ -923,6 +951,8 @@ Running and checking:
     it.
   - Notifications in the corner (`display.corner_notices`).
   - Target block at the top centre (`display.target_top`).
+  - KOTOR's own screens (`display.k1_screens`): the KOTOR 1 campaign in
+    KOTOR 1's own layouts and art (see "The skin" above). Off by default.
   - Frame rate limit (`display.frame_limit`): Off, 30, 60, 90, 120, 144,
     165 or 240 frames per second. KOTOR 2 has no frame rate limit, and it
     starts off. A rate written in the settings file by hand, such as 75,
