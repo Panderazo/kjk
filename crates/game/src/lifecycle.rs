@@ -286,7 +286,7 @@ impl Installer {
 
     /// Every module of the install, by name.
     pub fn modules(&self) -> Vec<String> {
-        Resolver::modules(&self.install.index)
+        Resolver::modules_of_install(&self.install.index)
     }
 
     /// The installer of `game`'s install, its plans taking the import

@@ -708,6 +708,7 @@ pub fn import_with(installer: &Installer, folder: &Path, root: Option<&Path>, sl
         stances: world.stance_ids(),
         power_labels: world.power_labels(),
         feat_labels: world.feat_labels(),
+        mods: world.saved_mods(),
     };
     let written = Story::of(&save, &level);
     let meta = Meta {
@@ -727,6 +728,7 @@ pub fn import_with(installer: &Installer, folder: &Path, root: Option<&Path>, sl
             story: saves::STORY_SCHEMA,
         }),
         cheats: false,
+        mods: Vec::new(),
     };
     let root = match root {
         Some(root) => root.to_path_buf(),
