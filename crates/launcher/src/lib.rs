@@ -319,6 +319,13 @@ enum Command {
         /// The saves folder to write into, instead of kjk's own
         #[arg(long)]
         saves: Option<std::path::PathBuf>,
+        /// A test: write a changed copy of SAVE to this folder, as an
+        /// original save, instead of importing it (`--edits`)
+        #[arg(long, hide = true, requires = "save")]
+        test_save: Option<std::path::PathBuf>,
+        /// What `--test-save` changes: jedi, lightsaber
+        #[arg(long, hide = true, value_delimiter = ',')]
+        edits: Vec<String>,
     },
     /// The game folders kjk finds and whether ffmpeg is there, for the
     /// launcher. Opens no window and writes nothing.
@@ -1441,7 +1448,14 @@ fn dispatch(cli: Cli, size: (u32, u32)) -> ExitCode {
             verb: AnimVerb::Audit(args),
         }) => anim_audit::cases::run(&args),
         Some(Command::Games) => games(),
-        Some(Command::ImportOriginal { save, all, again, saves }) => {
+        Some(Command::ImportOriginal { save, all, again, saves, test_save, edits }) => {
+            if let (Some(to), Some(from)) = (&test_save, &save) {
+                match kjk_game::original_saves::test_save(from, to, &edits) {
+                    Ok(()) => outln!("wrote {}", to.display()),
+                    Err(why) => outln!("not written: {why}"),
+                }
+                return ExitCode::SUCCESS;
+            }
             let discovery = discover();
             let done = match (all, save) {
                 (true, _) => saves
