@@ -30,6 +30,10 @@ use crate::vm::{SaveView, ViewModel};
 /// Seats a hosted game may have here.
 const MOST_SEATS: u8 = 3;
 
+/// The Solo screen's row after New Game, which imports the original KOTOR
+/// and KOTOR II saves not imported yet (`Intent::ImportOriginalSaves`).
+const IMPORT_ROW: usize = 1;
+
 pub struct NewOrLoad {
     host: bool,
     seats: u8,
@@ -76,8 +80,24 @@ impl NewOrLoad {
     /// shown.
     fn save<'v>(&self, vm: &'v ViewModel) -> Option<&'v SaveView> {
         let shown = self.browse.shown(vm);
-        let index = self.pointed.min(shown.len()).checked_sub(1)?;
-        shown.get(index).copied()
+        shown.get(self.pointed.checked_sub(self.leading())?).copied()
+    }
+
+    /// How many rows come before the saves: New Game, and on the Solo
+    /// screen the import of the original saves (`IMPORT_ROW`).
+    fn leading(&self) -> usize {
+        if self.host { 1 } else { 2 }
+    }
+
+    /// The import row's words: what it does, or how far it is.
+    fn import_words(vm: &ViewModel) -> String {
+        match (vm.importing, vm.import_progress) {
+            (true, (done, total)) if total > 0 => {
+                format!("{} {} of {total}...", strings::IMPORTING_SAVE, (done + 1).min(total))
+            }
+            (true, _) => strings::IMPORTING.to_string(),
+            (false, _) => strings::IMPORT_SAVES.to_string(),
+        }
     }
 
     /// The area's name of the save pointed at, or of a new game's first
@@ -91,6 +111,12 @@ impl NewOrLoad {
     /// games are installed, else of the one that is), or the save pointed
     /// at loaded.
     fn start(&mut self, vm: &ViewModel, out: &mut Vec<Intent>) {
+        if !self.host && self.pointed == IMPORT_ROW {
+            if !vm.importing {
+                out.push(Intent::ImportOriginalSaves);
+            }
+            return;
+        }
         let save = self.save(vm).map(|save| save.id.clone());
         let new_game = |then: String, out: &mut Vec<Intent>| {
             if let Some(active) = vm.session.campaign {
@@ -144,7 +170,13 @@ impl Screen for NewOrLoad {
         match control.tag.as_str() {
             "LBL_PANELNAME" if self.host => text(strings::HOST_TITLE),
             "LBL_PANELNAME" => text(strings::SOLO_TITLE),
-            "LB_GAMES" => self.browse.list(Some(strings::NEW_GAME), vm, self.pointed),
+            "LB_GAMES" => {
+                let mut firsts = vec![strings::NEW_GAME.to_string()];
+                if !self.host {
+                    firsts.push(Self::import_words(vm));
+                }
+                self.browse.list_after(&firsts, vm, self.pointed)
+            }
             "LBL_PLANETNAME" if self.host => ControlState {
                 disabled: self.refused.as_ref() == Some(&self.port.text),
                 ..ControlState::default()
@@ -231,7 +263,7 @@ impl Screen for NewOrLoad {
         out: &mut Vec<Intent>,
     ) -> bool {
         let save = index
-            .checked_sub(1)
+            .checked_sub(self.leading())
             .and_then(|index| self.browse.shown(vm).get(index).copied());
         let taken = self.browse.other_click(save, click, self.host, out);
         if taken && click == RowClick::CtrlLeft {
