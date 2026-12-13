@@ -729,6 +729,10 @@ pub fn import_with(installer: &Installer, folder: &Path, root: Option<&Path>, sl
         }),
         cheats: false,
         mods: Vec::new(),
+        bookmarked: false,
+        // shown without portraits, as a save from before they were kept
+        party: Vec::new(),
+        played: u64::try_from(int(&nfo, "TIMEPLAYED")).ok().filter(|seconds| *seconds > 0),
     };
     let root = match root {
         Some(root) => root.to_path_buf(),
