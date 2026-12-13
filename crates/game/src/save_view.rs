@@ -13,7 +13,6 @@ use std::path::PathBuf;
 use std::sync::{Mutex, mpsc};
 
 use bevy::prelude::*;
-use bevy::tasks::{AsyncComputeTaskPool, Task, block_on, poll_once};
 use ui::intent::{Intent, SessionIntent};
 use ui::vm::SaveView;
 
@@ -241,10 +240,12 @@ fn spawn_save_scan() -> Mutex<mpsc::Receiver<SavesLoaded>> {
     Mutex::new(rx)
 }
 
-/// The import of the original saves under way (`Intent::ImportOriginalSaves`).
+/// The import of the original saves under way (`Intent::ImportOriginalSaves`),
+/// on a thread of its own as the save list's scan is (`spawn_save_scan`): in
+/// the task pools it waited behind the game's own work.
 #[derive(Resource, Default)]
 struct Importing(
-    Option<Task<Result<crate::original_saves::ImportedAll, String>>>,
+    Option<Mutex<mpsc::Receiver<Result<crate::original_saves::ImportedAll, String>>>>,
     std::sync::Arc<crate::original_saves::Progress>,
 );
 
@@ -448,7 +449,7 @@ fn poll_saves(mut commands: Commands, mut ui: ResMut<Ui>, pending: Option<ResMut
 /// The import finished: the saves read again, and what it did told.
 fn poll_import(mut ui: ResMut<Ui>, mut importing: ResMut<Importing>) {
     let importing = &mut *importing;
-    let Some(task) = importing.0.as_mut() else {
+    let Some(task) = importing.0.as_ref() else {
         return;
     };
     use std::sync::atomic::Ordering;
@@ -456,8 +457,11 @@ fn poll_import(mut ui: ResMut<Ui>, mut importing: ResMut<Importing>) {
     if ui.vm.import_progress != progress {
         ui.vm.import_progress = progress;
     }
-    let Some(done) = block_on(poll_once(task)) else {
-        return;
+    let received = task.lock().ok().map(|rx| rx.try_recv());
+    let done = match received {
+        Some(Ok(done)) => done,
+        Some(Err(mpsc::TryRecvError::Empty)) => return,
+        _ => Err("the import stopped".to_string()),
     };
     importing.0 = None;
     let ui = &mut *ui;
@@ -621,11 +625,14 @@ fn act(
                     ui.vm.import_progress = (0, 0);
                     let progress = std::sync::Arc::new(crate::original_saves::Progress::default());
                     importing.1 = progress.clone();
-                    let task = AsyncComputeTaskPool::get().spawn(async move {
-                        let root = folder().ok_or_else(|| "no folder for saves here".to_string())?;
-                        crate::original_saves::import_all(&crate::discover(), &root, false, &progress)
+                    let (tx, rx) = mpsc::channel();
+                    let _ = std::thread::Builder::new().name("kjk-import".into()).spawn(move || {
+                        let imported = folder()
+                            .ok_or_else(|| "no folder for saves here".to_string())
+                            .and_then(|root| crate::original_saves::import_all(&crate::discover(), &root, false, &progress));
+                        let _ = tx.send(imported);
                     });
-                    importing.0 = Some(task);
+                    importing.0 = Some(Mutex::new(rx));
                 }
             }
             Intent::DeleteSave(id) => {
