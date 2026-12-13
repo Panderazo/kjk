@@ -323,7 +323,7 @@ enum Command {
         /// original save, instead of importing it (`--edits`)
         #[arg(long, hide = true, requires = "save")]
         test_save: Option<std::path::PathBuf>,
-        /// What `--test-save` changes: jedi, lightsaber
+        /// What `--test-save` changes: jedi, lightsaber, companions
         #[arg(long, hide = true, value_delimiter = ',')]
         edits: Vec<String>,
     },
@@ -1450,7 +1450,7 @@ fn dispatch(cli: Cli, size: (u32, u32)) -> ExitCode {
         Some(Command::Games) => games(),
         Some(Command::ImportOriginal { save, all, again, saves, test_save, edits }) => {
             if let (Some(to), Some(from)) = (&test_save, &save) {
-                match kjk_game::original_saves::test_save(from, to, &edits) {
+                match kjk_game::original_saves::test_save(&discover(), from, to, &edits) {
                     Ok(()) => outln!("wrote {}", to.display()),
                     Err(why) => outln!("not written: {why}"),
                 }

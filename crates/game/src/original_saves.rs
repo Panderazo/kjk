@@ -604,7 +604,12 @@ fn templates_by_tag(installer: &Installer, modules: &[String]) -> BTreeMap<Strin
 /// saves folder when none), under the next free number. The save is KOTOR's
 /// when it is in KOTOR's folder, else KOTOR II's.
 pub fn import(discovery: &vfs::Discovery, folder: &Path, root: Option<&Path>) -> Result<Imported, String> {
-    // A save elsewhere (a copy) is the game's whose modules hold its area.
+    import_with(&installer(discovery, game_of(discovery, folder))?, folder, root, None)
+}
+
+/// The game the original save in `folder` is of: the one whose saves folder
+/// holds it, else (a copy elsewhere) the one whose modules hold its area.
+fn game_of(discovery: &vfs::Discovery, folder: &Path) -> vfs::Game {
     let has_area = |root: &Path| {
         let area = gff(&read(&folder.join("savenfo.res")).unwrap_or_default(), "savenfo.res")
             .map(|nfo| text(nfo.get("LASTMODULE")).to_ascii_lowercase())
@@ -616,8 +621,7 @@ pub fn import(discovery: &vfs::Discovery, folder: &Path, root: Option<&Path>) ->
         folder.starts_with(&install.root)
             || !kotor2.is_some_and(|kotor2| folder.starts_with(&kotor2.root)) && has_area(&install.root)
     });
-    let game = if kotor1 { vfs::Game::Kotor1 } else { vfs::Game::Kotor2 };
-    import_with(&installer(discovery, game)?, folder, root, None)
+    if kotor1 { vfs::Game::Kotor1 } else { vfs::Game::Kotor2 }
 }
 
 /// The installer of `game`, KOTOR or KOTOR II, for `import_with`.
@@ -895,8 +899,10 @@ const TEST_LIGHTSABER: (&str, i32) = ("g_w_lghtsbr01", 8);
 /// `edits`, so that kinds of data no save at hand holds go through the
 /// import: `jedi` makes the player a level 2 Jedi Guardian on top of its
 /// class, knowing `TEST_POWERS`, with Force points; `lightsaber` puts
-/// `TEST_LIGHTSABER` in the party's inventory. The original is not touched.
-pub fn test_save(from: &Path, to: &Path, edits: &[String]) -> Result<(), String> {
+/// `TEST_LIGHTSABER` in the party's inventory. `companions` makes every
+/// companion of the game available, the stand-ins of KOTOR II too, each
+/// from its template where the save has none. The original is not touched.
+pub fn test_save(discovery: &vfs::Discovery, from: &Path, to: &Path, edits: &[String]) -> Result<(), String> {
     std::fs::create_dir_all(to).map_err(|error| format!("{}: {error}", to.display()))?;
     for entry in std::fs::read_dir(from).map_err(|error| format!("{}: {error}", from.display()))? {
         let path = entry.map_err(|error| error.to_string())?.path();
@@ -941,7 +947,8 @@ pub fn test_save(from: &Path, to: &Path, edits: &[String]) -> Result<(), String>
                 items.push(saber);
                 resources[at].2 = inventory.write();
             }
-            other => return Err(format!("no test edit {other}: jedi or lightsaber")),
+            "companions" => add_companions(discovery, to, &module, &mut resources)?,
+            other => return Err(format!("no test edit {other}: jedi, lightsaber or companions")),
         }
     }
     let archive = fmt_odyssey::erf::write(fmt_odyssey::erf::ErfKind::Sav, &resources)?;
@@ -995,4 +1002,41 @@ fn set(of: &mut GffStruct, label: &str, change: impl FnOnce(&mut GffValue)) -> b
         }
         None => false,
     }
+}
+
+/// Every companion of the save's game available (`test_save`): its party
+/// table's entry marked, and its creature from its template where the save
+/// holds none.
+fn add_companions(
+    discovery: &vfs::Discovery,
+    save: &Path,
+    module: &str,
+    resources: &mut Vec<(String, ResType, Vec<u8>)>,
+) -> Result<(), String> {
+    let game = game_of(discovery, save);
+    let companions = if game == vfs::Game::Kotor1 { COMPANIONS_K1 } else { COMPANIONS };
+    let resolver = installer(discovery, game)?.resolver(module)?;
+    let path = save.join("PARTYTABLE.res");
+    let mut table = Gff::parse(&read(&path)?).map_err(|error| format!("PARTYTABLE.res: {error}"))?;
+    let entries = list_mut(&mut table.root, "PT_AVAIL_NPCS").ok_or("the party table lists no companions")?;
+    let blank = entries.first().cloned().ok_or("the party table lists no companions")?;
+    for &(number, template) in companions {
+        let at = usize::from(number);
+        while entries.len() <= at {
+            entries.push(blank.clone());
+        }
+        for label in ["PT_NPC_AVAIL", "PT_NPC_SELECT"] {
+            if !set(&mut entries[at], label, |value| *value = GffValue::Byte(1)) {
+                entries[at].fields.push(field(label, GffValue::Byte(1)));
+            }
+        }
+        let name = format!("availnpc{number}");
+        if !resources.iter().any(|(resref, kind, _)| *resref == name && *kind == ResType::UTC) {
+            let creature = resolver
+                .read(template, ResType::UTC)
+                .ok_or_else(|| format!("no template {template}"))?;
+            resources.push((name, ResType::UTC, creature));
+        }
+    }
+    std::fs::write(&path, table.write()).map_err(|error| format!("PARTYTABLE.res: {error}"))
 }
