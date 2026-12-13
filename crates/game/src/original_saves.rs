@@ -352,6 +352,7 @@ fn story(folder: &Path, upgrades: &Upgrades, game: &str) -> Result<(Story, Strin
         .map(|entry| int(entry, "PT_NPC_AVAIL") != 0)
         .collect();
     let companions = if game == "k1" { COMPANIONS_K1 } else { COMPANIONS };
+    let solo = int(&table, "PT_SOLOMODE") != 0;
     for &(number, template) in companions {
         if !available.get(usize::from(number)).copied().unwrap_or(false) {
             continue;
@@ -367,7 +368,14 @@ fn story(folder: &Path, upgrades: &Upgrades, game: &str) -> Result<(Story, Strin
         if companion.member {
             let at = |label: &str| creature.float(label).unwrap_or(0.0);
             let position = [at("XPosition"), at("YPosition"), at("ZPosition")];
-            if position != [0.0; 3] {
+            // Out of solo mode companions follow the leader, so a place far
+            // from the player is one from before the area changed (an
+            // autosave's); such a companion arrives beside the player. In solo
+            // mode each stays where it was left, however far.
+            let player = story.place.position;
+            let across = (position[0] - player[0]).hypot(position[1] - player[1]);
+            let near = solo || across <= 10.0 && (position[2] - player[2]).abs() <= 3.0;
+            if position != [0.0; 3] && near {
                 let facing = at("YOrientation").atan2(at("XOrientation")).to_degrees();
                 companion.place = Some((position, facing));
             }
@@ -596,7 +604,18 @@ fn templates_by_tag(installer: &Installer, modules: &[String]) -> BTreeMap<Strin
 /// saves folder when none), under the next free number. The save is KOTOR's
 /// when it is in KOTOR's folder, else KOTOR II's.
 pub fn import(discovery: &vfs::Discovery, folder: &Path, root: Option<&Path>) -> Result<Imported, String> {
-    let kotor1 = (discovery.get(vfs::Game::Kotor1)).is_some_and(|install| folder.starts_with(&install.root));
+    // A save elsewhere (a copy) is the game's whose modules hold its area.
+    let has_area = |root: &Path| {
+        let area = gff(&read(&folder.join("savenfo.res")).unwrap_or_default(), "savenfo.res")
+            .map(|nfo| text(nfo.get("LASTMODULE")).to_ascii_lowercase())
+            .unwrap_or_default();
+        ["rim", "mod"].iter().any(|kind| root.join("modules").join(format!("{area}.{kind}")).is_file())
+    };
+    let kotor2 = discovery.get(vfs::Game::Kotor2);
+    let kotor1 = (discovery.get(vfs::Game::Kotor1)).is_some_and(|install| {
+        folder.starts_with(&install.root)
+            || !kotor2.is_some_and(|kotor2| folder.starts_with(&kotor2.root)) && has_area(&install.root)
+    });
     let game = if kotor1 { vfs::Game::Kotor1 } else { vfs::Game::Kotor2 };
     import_with(&installer(discovery, game)?, folder, root, None)
 }
@@ -677,6 +696,8 @@ pub fn import_with(installer: &Installer, folder: &Path, root: Option<&Path>, sl
         }
         notes.push(format!("items found by tag: {renamed}"));
     }
+    // the party's and its members' items, as the story holds them
+    let held: Vec<String> = story.items.values().flatten().map(|item| item.template.to_ascii_lowercase()).collect();
     let (mut world, lost) = story.restore(&level, 1, &items)?;
     let player = world
         .snapshot()
@@ -686,6 +707,10 @@ pub fn import_with(installer: &Installer, folder: &Path, root: Option<&Path>, sl
         .map(|entity| entity.id.0);
     let mut state = world.script_state().clone();
     state.party.solo = extras.solo;
+    // What the party carries was read in the original game: no datapad of
+    // it gets a notice. Every template counts, since not every one is known
+    // here as a datapad; for the others the mark does nothing.
+    state.seen_templates.extend(held);
     for (npc, points) in extras.unspent {
         let holder = match npc {
             None => player,
@@ -703,7 +728,12 @@ pub fn import_with(installer: &Installer, folder: &Path, root: Option<&Path>, sl
     let save = Save {
         hz: sim::TICK_HZ,
         level: level.id(),
-        snapshot: world.snapshot(),
+        snapshot: {
+            // the world as the first frame shows it knows them too
+            let mut snapshot = world.snapshot();
+            std::sync::Arc::make_mut(&mut snapshot.goods).seen_templates = world.script_state().seen_templates.clone();
+            snapshot
+        },
         script: world.script_state().clone(),
         stances: world.stance_ids(),
         power_labels: world.power_labels(),
@@ -850,4 +880,119 @@ pub fn import_all(discovery: &vfs::Discovery, root: &Path, again: bool, progress
         progress.done.fetch_add(1, Ordering::Relaxed);
     }
     Ok(done)
+}
+
+/// The Force powers a test save's Jedi knows, by their `spells.2da` rows
+/// (the same in both games): Burst of Speed, Cure and Force Push.
+const TEST_POWERS: [u16; 3] = [8, 10, 23];
+/// The class a test save's Jedi takes up: Jedi Guardian in both games.
+const TEST_JEDI: i32 = 3;
+/// The lightsaber a test save adds to the party's inventory, and its
+/// `baseitems.2da` row.
+const TEST_LIGHTSABER: (&str, i32) = ("g_w_lghtsbr01", 8);
+
+/// A copy of the original save in `from`, written to `to` and changed by
+/// `edits`, so that kinds of data no save at hand holds go through the
+/// import: `jedi` makes the player a level 2 Jedi Guardian on top of its
+/// class, knowing `TEST_POWERS`, with Force points; `lightsaber` puts
+/// `TEST_LIGHTSABER` in the party's inventory. The original is not touched.
+pub fn test_save(from: &Path, to: &Path, edits: &[String]) -> Result<(), String> {
+    std::fs::create_dir_all(to).map_err(|error| format!("{}: {error}", to.display()))?;
+    for entry in std::fs::read_dir(from).map_err(|error| format!("{}: {error}", from.display()))? {
+        let path = entry.map_err(|error| error.to_string())?.path();
+        if path.is_file()
+            && let Some(name) = path.file_name()
+        {
+            std::fs::copy(&path, to.join(name)).map_err(|error| format!("{}: {error}", path.display()))?;
+        }
+    }
+    let nfo = gff(&read(&to.join("savenfo.res"))?, "savenfo.res")?;
+    let module = text(nfo.get("LASTMODULE")).to_ascii_lowercase();
+    let mut resources = entries(&read(&to.join("SAVEGAME.sav"))?, "SAVEGAME.sav")?;
+    for edit in edits {
+        match edit.as_str() {
+            "jedi" => {
+                let at = (resources.iter())
+                    .position(|(name, kind, _)| *name == module && *kind == ResType::SAV)
+                    .ok_or_else(|| format!("SAVEGAME.sav has no archive of {module}"))?;
+                let mut inner = entries(&resources[at].2, &module)?;
+                let ifo_at = (inner.iter())
+                    .position(|(_, kind, _)| *kind == ResType::IFO)
+                    .ok_or("the module's archive has no Module.ifo")?;
+                let mut ifo = Gff::parse(&inner[ifo_at].2).map_err(|error| format!("Module.ifo: {error}"))?;
+                let player = list_mut(&mut ifo.root, "Mod_PlayerList")
+                    .and_then(|players| players.first_mut())
+                    .ok_or("Module.ifo names no player")?;
+                make_jedi(player)?;
+                inner[ifo_at].2 = ifo.write();
+                resources[at].2 = fmt_odyssey::erf::write(fmt_odyssey::erf::ErfKind::Sav, &inner)?;
+            }
+            "lightsaber" => {
+                let at = (resources.iter())
+                    .position(|(name, kind, _)| name == "inventory" && *kind == ResType::RES)
+                    .ok_or("SAVEGAME.sav has no inventory")?;
+                let mut inventory = Gff::parse(&resources[at].2).map_err(|error| format!("inventory: {error}"))?;
+                let items = list_mut(&mut inventory.root, "ItemList").ok_or("the inventory has no item list")?;
+                let mut saber = items.first().cloned().ok_or("the inventory is empty")?;
+                let (template, base) = TEST_LIGHTSABER;
+                set(&mut saber, "TemplateResRef", |value| *value = GffValue::ResRef(template.into()));
+                set(&mut saber, "Tag", |value| *value = GffValue::String(template.into()));
+                set(&mut saber, "BaseItem", |value| *value = GffValue::Int(base));
+                items.push(saber);
+                resources[at].2 = inventory.write();
+            }
+            other => return Err(format!("no test edit {other}: jedi or lightsaber")),
+        }
+    }
+    let archive = fmt_odyssey::erf::write(fmt_odyssey::erf::ErfKind::Sav, &resources)?;
+    std::fs::write(to.join("SAVEGAME.sav"), archive).map_err(|error| format!("SAVEGAME.sav: {error}"))
+}
+
+/// The player as a level 2 Jedi Guardian on top of its first class,
+/// knowing `TEST_POWERS`, with 20 Force points.
+fn make_jedi(player: &mut GffStruct) -> Result<(), String> {
+    let classes = list_mut(player, "ClassList").ok_or("the player has no class list")?;
+    let mut jedi = classes.first().cloned().ok_or("the player has no class")?;
+    set(&mut jedi, "Class", |value| *value = GffValue::Int(TEST_JEDI));
+    set(&mut jedi, "ClassLevel", |value| *value = GffValue::Short(2));
+    let power = |row: u16| GffStruct {
+        id: 3,
+        fields: vec![
+            field("Spell", GffValue::Word(row)),
+            field("SpellFlags", GffValue::Byte(1)),
+            field("SpellMetaMagic", GffValue::Byte(0)),
+        ],
+    };
+    jedi.fields.retain(|field| field.label.as_slice() != b"KnownList0");
+    jedi.fields.push(field("KnownList0", GffValue::List(TEST_POWERS.iter().map(|&row| power(row)).collect())));
+    classes.push(jedi);
+    for label in ["ForcePoints", "MaxForcePoints", "CurrentForce"] {
+        if !set(player, label, |value| *value = GffValue::Short(20)) {
+            player.fields.push(field(label, GffValue::Short(20)));
+        }
+    }
+    Ok(())
+}
+
+fn field(label: &str, value: GffValue) -> fmt_odyssey::gff::GffField {
+    fmt_odyssey::gff::GffField { label: label.as_bytes().to_vec(), value }
+}
+
+/// The list `label` of `of`, to change.
+fn list_mut<'a>(of: &'a mut GffStruct, label: &str) -> Option<&'a mut Vec<GffStruct>> {
+    of.fields.iter_mut().find(|field| field.label.as_slice() == label.as_bytes()).and_then(|field| match &mut field.value {
+        GffValue::List(list) => Some(list),
+        _ => None,
+    })
+}
+
+/// Changes the field `label` of `of` by `change`; false when it has none.
+fn set(of: &mut GffStruct, label: &str, change: impl FnOnce(&mut GffValue)) -> bool {
+    match of.fields.iter_mut().find(|field| field.label.as_slice() == label.as_bytes()) {
+        Some(field) => {
+            change(&mut field.value);
+            true
+        }
+        None => false,
+    }
 }
