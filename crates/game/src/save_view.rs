@@ -268,6 +268,15 @@ fn spawn_save_scan() -> Mutex<mpsc::Receiver<SavesLoaded>> {
     Mutex::new(rx)
 }
 
+/// The import of the original saves under way (`Intent::ImportOriginalSaves`),
+/// on a thread of its own as the save list's scan is (`spawn_save_scan`): in
+/// the task pools it waited behind the game's own work.
+#[derive(Resource, Default)]
+struct Importing(
+    Option<Mutex<mpsc::Receiver<Result<crate::original_saves::ImportedAll, String>>>>,
+    std::sync::Arc<crate::original_saves::Progress>,
+);
+
 fn read_all_saves() -> SavesLoaded {
     let root = folder();
     let listing = root
@@ -465,17 +474,55 @@ fn poll_saves(mut commands: Commands, mut ui: ResMut<Ui>, pending: Option<ResMut
     }
 }
 
+/// The import finished: the saves read again, and what it did told.
+fn poll_import(mut ui: ResMut<Ui>, mut importing: ResMut<Importing>) {
+    let importing = &mut *importing;
+    let Some(task) = importing.0.as_ref() else {
+        return;
+    };
+    use std::sync::atomic::Ordering;
+    let progress = (importing.1.done.load(Ordering::Relaxed), importing.1.total.load(Ordering::Relaxed));
+    if ui.vm.import_progress != progress {
+        ui.vm.import_progress = progress;
+    }
+    let received = task.lock().ok().map(|rx| rx.try_recv());
+    let done = match received {
+        Some(Ok(done)) => done,
+        Some(Err(mpsc::TryRecvError::Empty)) => return,
+        _ => Err("the import stopped".to_string()),
+    };
+    importing.0 = None;
+    let ui = &mut *ui;
+    ui.vm.importing = false;
+    match done {
+        Ok(done) => {
+            for (name, why) in &done.failed {
+                warn!(target: "saves", "{name} not imported: {why}");
+            }
+            ui.vm.feedback.push(format!(
+                "Imported {} original saves ({} up to date, {} failed).",
+                done.imported.len(),
+                done.unchanged,
+                done.failed.len()
+            ));
+        }
+        Err(why) => ui.vm.feedback.push(format!("No original saves imported: {why}")),
+    }
+    refresh(ui);
+}
+
 impl Plugin for SaveViewPlugin {
     fn build(&self, app: &mut App) {
         // `SaveRequest`, `SaveOutcome` and `Autosaved` are the host's
         // (`SimHostPlugin`).
         app.init_resource::<Received>()
             .init_resource::<Played>()
+            .init_resource::<Importing>()
             .add_systems(Startup, start_saves)
             .add_systems(Update, count_played)
             .add_systems(
                 Update,
-                (poll_saves, here, act, told)
+                (poll_saves, poll_import, here, act, told)
                     .chain()
                     .in_set(Acted)
                     .after(crate::ui_view::Stepped),
@@ -561,6 +608,7 @@ fn act(
     mut pending: Option<ResMut<PendingSaves>>,
     headless: Option<Res<crate::scene::Headless>>,
     scripted: Option<Res<crate::console_view::Scripted>>,
+    mut importing: ResMut<Importing>,
     actions: Option<Res<crate::pad::Actions>>,
     world: Option<Res<WorldHere>>,
     mut shot: Option<ResMut<crate::save_shot::SaveShot>>,
@@ -597,6 +645,22 @@ fn act(
                     // The screenshot taken as the screens opened.
                     asked.shot = shot.as_deref().and_then(crate::save_shot::SaveShot::latest);
                     request.0 = Some(asked);
+                }
+            }
+            Intent::ImportOriginalSaves => {
+                if !ui.vm.importing {
+                    ui.vm.importing = true;
+                    ui.vm.import_progress = (0, 0);
+                    let progress = std::sync::Arc::new(crate::original_saves::Progress::default());
+                    importing.1 = progress.clone();
+                    let (tx, rx) = mpsc::channel();
+                    let _ = std::thread::Builder::new().name("kjk-import".into()).spawn(move || {
+                        let imported = folder()
+                            .ok_or_else(|| "no folder for saves here".to_string())
+                            .and_then(|root| crate::original_saves::import_all(&crate::discover(), &root, false, &progress));
+                        let _ = tx.send(imported);
+                    });
+                    importing.0 = Some(Mutex::new(rx));
                 }
             }
             Intent::DeleteSave(id) => {
