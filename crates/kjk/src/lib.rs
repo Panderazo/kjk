@@ -385,6 +385,32 @@ fn parse_size(text: &str) -> Result<(u32, u32), String> {
 enum Command {
     /// Find the KOTOR 1, TSL and Jedi Academy installs and report them.
     Games,
+    /// Make a save of the original KOTOR II (its save folder, such as
+    /// `saves\000013 - Game12`) into a kjk save, or with `--all` every one
+    /// not imported yet or saved again since. The new saves are written
+    /// into kjk's saves folder, or into `--saves`. The original saves are
+    /// only read.
+    ImportOriginal {
+        /// The original save's folder
+        #[arg(required_unless_present = "all")]
+        save: Option<std::path::PathBuf>,
+        /// Every original save of the KOTOR II install
+        #[arg(long)]
+        all: bool,
+        /// With `--all`, every one again, over its earlier import
+        #[arg(long, requires = "all")]
+        again: bool,
+        /// The saves folder to write into, instead of kjk's own
+        #[arg(long)]
+        saves: Option<std::path::PathBuf>,
+        /// A test: write a changed copy of SAVE to this folder, as an
+        /// original save, instead of importing it (`--edits`)
+        #[arg(long, hide = true, requires = "save")]
+        test_save: Option<std::path::PathBuf>,
+        /// What `--test-save` changes: jedi, lightsaber, companions
+        #[arg(long, hide = true, value_delimiter = ',')]
+        edits: Vec<String>,
+    },
     /// The game folders kjk finds and whether ffmpeg is there, for the
     /// launcher. Opens no window and writes nothing.
     Installs {
@@ -2018,6 +2044,47 @@ fn dispatch(cli: Cli, size: (u32, u32)) -> ExitCode {
             verb: AnimVerb::Audit(args),
         }) => anim_audit::cases::run(&args),
         Some(Command::Games) => games(),
+        Some(Command::ImportOriginal { save, all, again, saves, test_save, edits }) => {
+            if let (Some(to), Some(from)) = (&test_save, &save) {
+                match kjk_game::original_test_saves::test_save(&discover(), from, to, &edits) {
+                    Ok(()) => outln!("wrote {}", to.display()),
+                    Err(why) => outln!("not written: {why}"),
+                }
+                return ExitCode::SUCCESS;
+            }
+            let discovery = discover();
+            let done = match (all, save) {
+                (true, _) => saves
+                    .clone()
+                    .or_else(kjk_game::save_view::folder)
+                    .ok_or_else(|| "no saves folder for kjk".to_string())
+                    .and_then(|root| kjk_game::original_saves::import_all(&discovery, &root, again, &Default::default()))
+                    .map(|done| {
+                        for (name, id) in &done.imported {
+                            outln!("{name}: save {id}");
+                        }
+                        for (name, why) in &done.failed {
+                            outln!("{name}: not imported: {why}");
+                        }
+                        outln!("{} up to date", done.unchanged);
+                    }),
+                (false, Some(save)) => kjk_game::original_saves::import(&discovery, &save, saves.as_deref())
+                    .map(|imported| {
+                        for note in &imported.notes {
+                            outln!("{note}");
+                        }
+                        outln!("wrote save {} in {}", imported.id, imported.root.display());
+                    }),
+                (false, None) => Err("name an original save's folder, or --all".to_string()),
+            };
+            match done {
+                Ok(()) => ExitCode::SUCCESS,
+                Err(error) => {
+                    eprintln!("import-original: {error}");
+                    ExitCode::FAILURE
+                }
+            }
+        }
         Some(Command::Installs { json, check }) => installs_report::run(json, check),
         Some(Command::Mdl { cmd }) => cli_mdl::run(cmd),
         Some(Command::Mod { cmd }) => cli_mod::run(cmd, cli.profile.as_deref()),

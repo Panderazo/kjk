@@ -3491,6 +3491,9 @@ pub struct Progress {
     /// (`State::is_object_switch`, e.g. TSL's B-4D4 or Remote, excluding
     /// template switches such as T3-M4 in TSL's prologue).
     pub unjoined_switch: bool,
+    /// The experience of each companion that keeps its own, by creature id
+    /// (`script::xp::holder`).
+    pub own_xp: std::collections::BTreeMap<u32, i32>,
 }
 
 pub use sim_world::mod_state::Feedback;
@@ -3749,6 +3752,11 @@ impl Progress {
             out.u8(*npc);
         }
         out.u8(u8::from(self.unjoined_switch));
+        out.u32(self.own_xp.len() as u32);
+        for (id, xp) in &self.own_xp {
+            out.u32(*id);
+            out.u32(*xp as u32);
+        }
     }
 
     fn decode(input: &mut Reader) -> Result<Progress, DecodeError> {
@@ -3822,7 +3830,19 @@ impl Progress {
         let unjoined_switch = input
             .since(crate::since::snapshot::DISCORD_COMBAT_FORCE_RULES_2026_12_05)
             && input.u8()? != 0;
+        let mut own_xp = std::collections::BTreeMap::new();
+        if input.since(crate::since::snapshot::COMPANION_OWN_XP) {
+            for _ in 0..input.u32()? {
+                let at = input.at();
+                let id = input.u32()?;
+                if own_xp.last_key_value().is_some_and(|(last, _)| *last >= id) {
+                    return Err(input.invalid("companion with its own XP", at));
+                }
+                own_xp.insert(id, input.u32()? as i32);
+            }
+        }
         Ok(Progress {
+            own_xp,
             journal,
             xp,
             careers,
