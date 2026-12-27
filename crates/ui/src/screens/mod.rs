@@ -537,7 +537,11 @@ pub(crate) fn copy_beside<'g>(
         top,
         ..original.extent
     };
-    let (extent, width, height) = (original.extent, original.extent.width, original.extent.height);
+    let (extent, width, height) = (
+        original.extent,
+        original.extent.width,
+        original.extent.height,
+    );
     let places = [
         at(extent.left + width + gap, extent.top),
         at(extent.left - gap - width, extent.top),
@@ -554,11 +558,20 @@ pub(crate) fn copy_beside<'g>(
                 && other.top < rect.top + rect.height
         };
         let small = |other: &fmt_odyssey::gui::Rect| other.width < gui.extent.width / 2;
-        (inside, !gui.controls.iter().any(|control| small(&control.extent) && meets(&control.extent)))
+        (
+            inside,
+            !gui.controls
+                .iter()
+                .any(|control| small(&control.extent) && meets(&control.extent)),
+        )
     };
     copy.extent = match free(&places[0]) {
         (true, _) => places[0],
-        _ => places[1..].iter().copied().find(|place| free(place) == (true, true)).unwrap_or(places[0]),
+        _ => places[1..]
+            .iter()
+            .copied()
+            .find(|place| free(place) == (true, true))
+            .unwrap_or(places[0]),
     };
     if let Some(links) = copy.moveto.as_mut() {
         links.left = original.id;
@@ -619,8 +632,16 @@ pub(crate) const ITEM_ROW_SHARE: f32 = 7.0 / 9.0;
 /// Makes the rows of the item lists named `tags` in `gui`
 /// `ITEM_ROW_SHARE` of the height their layout gives them.
 /// The icon beside each row's words is as tall as its row, so it shrinks
-/// with it. A KOTOR 1 item row (`ProtoItem`) keeps its height.
-pub fn fit_item_rows(gui: &mut fmt_odyssey::gui::Gui, tags: &[&str]) {
+/// with it. A KOTOR 1 item row (`ProtoItem`) keeps its height, and so do the
+/// rows of KOTOR's own screens (`Textures::own_screens`).
+pub fn fit_item_rows(
+    gui: &mut fmt_odyssey::gui::Gui,
+    textures: &dyn crate::draw::Textures,
+    tags: &[&str],
+) {
+    if textures.own_screens() {
+        return;
+    }
     use fmt_odyssey::gui::{Control, Kind};
     fn find<'a>(controls: &'a mut [Control], tag: &str) -> Option<&'a mut Control> {
         for control in controls {

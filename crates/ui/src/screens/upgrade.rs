@@ -146,10 +146,10 @@ impl Screen for UpgradeSelect {
     fn fit_read(
         &mut self,
         gui: &mut fmt_odyssey::gui::Gui,
-        _: &mut dyn crate::draw::Textures,
+        textures: &mut dyn crate::draw::Textures,
         _: crate::skin::Source,
     ) {
-        crate::screens::fit_item_rows(gui, &[ITEMS]);
+        crate::screens::fit_item_rows(gui, textures, &[ITEMS]);
     }
 
     fn state(&self, control: &Control, vm: &ViewModel) -> ControlState {
@@ -531,10 +531,10 @@ impl Screen for Upgrade {
     fn fit_read(
         &mut self,
         gui: &mut fmt_odyssey::gui::Gui,
-        _: &mut dyn crate::draw::Textures,
+        textures: &mut dyn crate::draw::Textures,
         _: crate::skin::Source,
     ) {
-        crate::screens::fit_item_rows(gui, &[FITTING]);
+        crate::screens::fit_item_rows(gui, textures, &[FITTING]);
     }
 
     fn state(&self, control: &Control, vm: &ViewModel) -> ControlState {

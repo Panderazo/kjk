@@ -1727,7 +1727,11 @@ fn step(
         );
     }
     let frame = match &mut ui.assets {
-        Some(assets) => ui.stack.step(assets, &ui.vm, &input),
+        Some(assets) => {
+            let option = ui::draw::kjk_option(&ui.vm.settings, ui::draw::K1_SCREENS);
+            ui.vm.own_screens = assets.own_with(option);
+            ui.stack.step(assets, &ui.vm, &input)
+        }
         None => Default::default(),
     };
     for why in &frame.refusals {

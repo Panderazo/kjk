@@ -112,11 +112,11 @@ pub fn shut_tab(tag: &str, current: &str, vm: &ViewModel) -> Option<ControlState
     (shut(screen, vm) && *screen != tab_of(current)).then(hidden)
 }
 
-/// Whether the pages are KOTOR's own (`draw::K1_SCREENS` in a KOTOR
-/// campaign): the bar's fifth tab is the messages, as its icon there says,
-/// and the other two members are buttons of their portraits.
+/// Whether the pages are KOTOR's own (`ViewModel::own_screens`): the bar's
+/// fifth tab is the messages, as its icon there says, and the other two
+/// members are buttons of their portraits.
 fn own_messages(vm: &ViewModel) -> bool {
-    vm.session.campaign == Some(vfs::Game::Kotor1) && crate::draw::kjk_option(&vm.settings, crate::draw::K1_SCREENS)
+    vm.own_screens
 }
 
 /// How the bar shows the tab icon `tag` while `current` is open: lit when
@@ -185,7 +185,9 @@ fn others(vm: &ViewModel) -> Vec<usize> {
 fn other(tag: &str, vm: &ViewModel) -> Option<(Option<usize>, usize)> {
     // KOTOR 1's own pages show the other two as buttons of their portraits.
     if own_messages(vm) {
-        let place = ["BTN_CHANGE1", "BTN_CHANGE2"].iter().position(|button| *button == tag);
+        let place = ["BTN_CHANGE1", "BTN_CHANGE2"]
+            .iter()
+            .position(|button| *button == tag);
         if let Some(place) = place {
             return Some((others(vm).get(place).copied(), 0));
         }
@@ -207,7 +209,11 @@ pub fn press(tag: &str, current: &str, vm: &ViewModel, out: &mut Vec<Intent>) ->
     let Some((_, _, screen)) = TABS.iter().find(|(button, _, _)| *button == tag) else {
         return false;
     };
-    let screen = if *screen == "party" && own_messages(vm) { &"messages" } else { screen };
+    let screen = if *screen == "party" && own_messages(vm) {
+        &"messages"
+    } else {
+        screen
+    };
     if *screen != current && !shut(screen, vm) {
         out.push(Intent::Swap(screen));
     }

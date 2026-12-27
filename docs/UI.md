@@ -79,8 +79,9 @@ KOTOR 1's). KOTOR 2 is read as installed, `override/` included
 (restored content such as TSLRCM).
 
 KOTOR 2 is optional. Without it, the KOTOR 1 campaign draws its screens in
-KOTOR 1's own layouts and art (`runtime::skinned`, `skin_layout`), and the
-log says so. With both games installed, the Interface option "KOTOR's own
+KOTOR 1's own layouts and art (`screens::skinned`, `skin_layout`), and the
+log says so. Everything below then applies as if the option were on
+(`GuiAssets::own_with`, `ViewModel::own_screens`). With both games installed, the Interface option "KOTOR's own
 screens" (`display.k1_screens`) does the same while it is on. It is off by
 default. KOTOR 2's campaign always draws its own screens.
 
@@ -90,7 +91,15 @@ default. KOTOR 2's campaign always draws its own screens.
   the window as KOTOR 2's layouts are. Its pictures stretch with its
   controls and never keep their shape, because KOTOR 1's backgrounds have
   the places of the list rows painted in.
-- KOTOR 1's list rows keep the layout's height for the same reason.
+- KOTOR 1's inventory and equipment backgrounds have five rows painted in,
+  each with a cell for the icon and a cell for the words. The layout does
+  not give the space between the rows or the size of the icon's cell, so
+  they were measured on the pictures (`screen::PAINTED`). The rows stand
+  on the painted places at every window size, and each icon stands in
+  KOTOR 1's own frame (`lbl_hex`, `Painter::painted_row`). A mod's layout
+  keeps the rows it gives.
+- KOTOR 1's other lists stand in an empty box, and their rows keep the
+  layout's height.
   KOTOR 2's menu lists (inventory, equipment, abilities, journal) draw
   each row one line of text tall, a fifth taller than KOTOR 2 draws it,
   and the rows grow with the layout above 1600 × 900 (`tab::line_rows`).
@@ -103,7 +112,7 @@ default. KOTOR 2's campaign always draws its own screens.
   their pages. The right arrow beside them is the left one mirrored.
 - The HUD shows KOTOR 1's three toggles in their frame. Solo mode and
   stealth are dimmed while off and lit while on, and a click turns either
-  on or off. Pause is greyed, because kjk has no pause.
+  on or off. A click on pause does what the Pause key does.
 - The inventory's one filter button steps through KOTOR 1's filters (all,
   equippable, usable, quest items), in KOTOR 1's own words.
 
@@ -197,8 +206,9 @@ default. KOTOR 2's campaign always draws its own screens.
   full height looked too tall, so the share is halfway between. It has not
   been measured on an item list. The icon beside each row's words is as
   tall as its row, so it shrinks with it. A KOTOR 1 item row
-  (`ProtoItem`) keeps its height. The save list's rows keep the height
-  their layout gives them.
+  (`ProtoItem`) keeps its height. So do the rows of
+  KOTOR 1's own screens. The save list's rows keep the height their layout
+  gives them.
 - The main menu shows KOTOR 1's logo (KOTOR 2's own in a KOTOR 2
   campaign). The loading screen is the campaign's own layout, so it shows
   the campaign's own logo.

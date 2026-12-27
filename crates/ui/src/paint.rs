@@ -1884,7 +1884,78 @@ impl<'a> Painter<'a> {
         self.image(self.source, mark, rect, tint, out);
     }
 
+    /// A row on two cells painted into KOTOR's own background
+    /// (`Own::row_cells`): the icon in KOTOR's own frame over the first, and
+    /// the words in the row's border over the second. The frame is thin and
+    /// blue, and thick and in the row's colour while the row is lit or
+    /// refused. A stack's frame leaves room for its count.
+    fn painted_row(
+        &mut self,
+        proto: &Control,
+        (cell, words): (i32, i32),
+        row: &Row,
+        state: &ControlState,
+        out: &mut DrawList,
+    ) {
+        let [l, t, _, h] = rect_of(proto);
+        let cell = cell as f32;
+        // The frame's own pixels: 64 square, the cell 45 × 49 of them.
+        let (x, y) = (cell / 45.0, h / 51.0);
+        let frame = [l - 9.0 * x, t - 5.0 * y, 64.0 * x, 64.0 * y];
+        let strong = state.focused || state.selected || state.look.refused;
+        let tint = if state.look.refused {
+            self.color(Some(self.textures.tokens().refused))
+        } else {
+            (proto.hilight.as_ref())
+                .filter(|border| has_textures(border))
+                .map_or(self.palette.hilight, |border| self.color(border.color))
+        };
+        let stack = row.count.filter(|count| *count > 1);
+        let (art, tint) = match (stack, strong) {
+            (None, false) => ("lbl_hex", [1.0; 4]),
+            (None, true) => ("lbl_hex_3", rgba(tint, 1.0)),
+            (Some(0..=99), false) => ("lbl_hex_4", [1.0; 4]),
+            (Some(0..=99), true) => ("lbl_hex_6", rgba(tint, 1.0)),
+            (Some(_), true) => ("lbl_hex_7", rgba(tint, 1.0)),
+            (Some(_), false) => ("lbl_hex_7", rgba(self.palette.base, 1.0)),
+        };
+        if let Some(icon) = &row.icon {
+            self.image(Source::Campaign, art, frame, tint, out);
+            let side = h.min(cell);
+            let place = [l + (cell - side) / 2.0, t + (h - side) / 2.0, side, side];
+            self.image(Source::Campaign, icon, place, [1.0; 4], out);
+        }
+        if let Some(count) = stack {
+            let left = if count < 100 { 40.0 } else { 17.0 };
+            let place = [
+                frame[0] + left * x,
+                frame[1] + 43.0 * y,
+                (56.0 - left) * x,
+                13.0 * y,
+            ];
+            let color = rgba(self.palette.base, 1.0);
+            let digits = count.to_string().into_bytes();
+            self.text(
+                COUNT_FONT,
+                &digits,
+                place,
+                align::CENTRE | align::MIDDLE,
+                color,
+                out,
+            );
+        }
+        let mut rest = proto.clone();
+        rest.kind = Kind::Button;
+        rest.extent.left += words;
+        rest.extent.width -= words;
+        self.control(&rest, state, out);
+    }
+
     fn row_body(&mut self, proto: &Control, row: &Row, state: &ControlState, out: &mut DrawList) {
+        if let Some(cells) = proto.own.row_cells {
+            self.painted_row(proto, cells, row, state, out);
+            return;
+        }
         let item = proto.kind == Kind::ProtoItem;
         if !item && row.icon.is_none() && row.frame.is_none() {
             self.control(proto, state, out);

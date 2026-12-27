@@ -2115,7 +2115,9 @@ pub fn solo_beside_portrait(gui: &mut Gui) {
 /// Whether `point` (layout pixels of `gui`, placed by `place`) is on the
 /// solo mode button, which shows only while the party is in solo mode.
 pub fn solo_at(gui: &Gui, vm: &ViewModel, point: [f32; 2]) -> bool {
-    vm.hud.as_ref().is_some_and(|hud| hud.solo || classic(vm) || toggles_shown(vm))
+    vm.hud
+        .as_ref()
+        .is_some_and(|hud| hud.solo || classic(vm) || toggles_shown(vm))
         && gui
             .find(SOLO)
             .is_some_and(|control| within(rect_of(control), point))
@@ -2179,13 +2181,14 @@ pub fn target_action_at(gui: &Gui, vm: &ViewModel, point: [f32; 2]) -> Option<us
 /// Which built-in classic KOTOR HUD button (`TB_PAUSE`, `TB_STEALTH`, or
 /// `BTN_SWAPWEAPONS`) `point` lies on while a switchable combat mode is
 /// active (`classic`). Used as a fallback when a layout patch does not
-/// declare its own `on_press` binding for the control.
+/// declare its own `on_press` binding for the control. KOTOR's own
+/// HUD (`toggles_shown`) has pause and stealth in every mode.
 pub fn classic_button_at(
     gui: &Gui,
     vm: &ViewModel,
     point: [f32; 2],
 ) -> Option<crate::bus::HudAction> {
-    if !classic(vm) {
+    if !classic(vm) && !toggles_shown(vm) {
         return None;
     }
     let hit = |tag: &str| {
@@ -2201,7 +2204,7 @@ pub fn classic_button_at(
             .is_some_and(|hud| hud.stealth || hud.can_stealth)
     {
         Some(crate::bus::HudAction::Stealth)
-    } else if hit(SWAP) {
+    } else if classic(vm) && hit(SWAP) {
         Some(crate::bus::HudAction::SwapWeapons)
     } else {
         None
@@ -2370,12 +2373,12 @@ pub fn control_centre(gui: &Gui, vm: &ViewModel, tag: &str) -> Option<[f32; 2]> 
         local[0] + gui.extent.left as f32,
         local[1] + gui.extent.top as f32,
     ])
-
-/// Whether the stealth and solo mode toggles show while they are off, as
-/// in KOTOR's own HUD (`draw::K1_SCREENS` in a KOTOR campaign).
-pub(crate) fn toggles_shown(vm: &ViewModel) -> bool {
-    vm.session.campaign == Some(vfs::Game::Kotor1) && crate::draw::kjk_option(&vm.settings, crate::draw::K1_SCREENS)
 }
+
+/// Whether the pause, stealth and solo mode toggles show while they are off, as
+/// in KOTOR's own HUD (`ViewModel::own_screens`).
+pub(crate) fn toggles_shown(vm: &ViewModel) -> bool {
+    vm.own_screens
 }
 
 /// KOTOR 2's weapon swap button. The HUD hides it, and the feat slot
@@ -3332,18 +3335,11 @@ pub fn state(control: &Control, vm: &ViewModel) -> ControlState {
     let paused = (vm.bus.get("core.paused")).is_some_and(crate::bus::BusValue::as_bool);
     match tag {
         "LBL_MAPBORDER" => return shown(hud.minimap.is_some()),
-        "TB_PAUSE" if classic && paused => return lit(),
+        "TB_PAUSE" if (classic || toggles_shown(vm)) && paused => return lit(),
         "TB_STEALTH" if hud.stealth => return lit(),
-        "TB_STEALTH" => return shown(classic && hud.can_stealth),
         SOLO if hud.solo => return lit(),
-        "TB_STEALTH" | SOLO if toggles_shown(vm) => return ControlState::default(),
-        // kjk has no pause: KOTOR's toggle shows greyed
-        "TB_PAUSE" if toggles_shown(vm) => {
-            return ControlState {
-                disabled: true,
-                ..ControlState::default()
-            };
-        }
+        "TB_STEALTH" | "TB_PAUSE" | SOLO if toggles_shown(vm) => return ControlState::default(),
+        "TB_STEALTH" => return shown(classic && hud.can_stealth),
         _ => {}
     }
     if let Some(shown) = target_state(tag, vm.target.as_ref(), classic, vm.pad_playing) {

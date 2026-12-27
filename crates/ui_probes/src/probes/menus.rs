@@ -5009,7 +5009,7 @@ pub(super) fn item_rows_shorter() -> Vec<Check> {
             list("LB_OTHER", Kind::Button),
         ],
     );
-    crate::screens::fit_item_rows(&mut layout, &["LB_ITEMS", "LB_INVITEMS"]);
+    crate::screens::fit_item_rows(&mut layout, &Fake::new(), &["LB_ITEMS", "LB_INVITEMS"]);
     let height = |tag: &str| {
         layout
             .find(tag)

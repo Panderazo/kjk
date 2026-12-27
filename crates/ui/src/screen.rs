@@ -603,6 +603,81 @@ struct Stretched {
     pictures: bool,
     /// It is a popup that KOTOR 2 centres in the window (`CENTRED`).
     centred: bool,
+    /// It is KOTOR's own layout, with its rows' places painted in
+    /// (`PAINTED`).
+    painted: bool,
+}
+
+/// The places of a list's rows painted into a background of KOTOR's own, in
+/// pixels of its 640 × 480 frame: the left and right of the row, its top
+/// and height, how far the next row is below it, how wide the icon's cell
+/// is, how far from the row's left the words' cell starts, and how many rows
+/// there are.
+struct PaintedRows {
+    layout: &'static str,
+    list: &'static str,
+    across: (f32, f32),
+    top: f32,
+    height: f32,
+    step: f32,
+    cells: (f32, f32),
+    count: i32,
+}
+
+/// The backgrounds with painted rows, measured on `lbl_invent` and
+/// `lbl_equip`. The other pages' lists stand in an empty box.
+const PAINTED: &[PaintedRows] = &[
+    PaintedRows {
+        layout: "inventory",
+        list: "LB_ITEMS",
+        across: (80.0, 319.5),
+        top: 119.0,
+        height: 50.8,
+        step: 57.2,
+        cells: (45.0, 52.0),
+        count: 5,
+    },
+    PaintedRows {
+        layout: "equip",
+        list: "LB_ITEMS",
+        across: (325.0, 565.0),
+        top: 117.2,
+        height: 53.4,
+        step: 57.2,
+        cells: (45.0, 52.0),
+        count: 5,
+    },
+];
+
+/// Puts the rows of the layout `name`'s list on the places painted for them.
+/// The layout gives neither the space between two rows nor the icon's cell.
+/// `by` is the stretch from KOTOR's own 640 × 480 frame to the window.
+fn on_painted_rows(gui: &mut Gui, name: &str, by: (f32, f32)) {
+    let Some(rows) = PAINTED.iter().find(|rows| rows.layout == name) else {
+        return;
+    };
+    let Some(list) = (gui.controls.iter_mut()).find(|control| control.tag == rows.list) else {
+        return;
+    };
+    let Some(proto) = list.proto.as_deref_mut() else {
+        return;
+    };
+    let across = |at: f32| (at * by.0).round() as i32;
+    let down = |at: f32| (at * by.1).round() as i32;
+    let step = down(rows.step);
+    // A step is a whole number of pixels. What that is off adds up from row to
+    // row, so the middle row takes its exact place.
+    let off = (rows.count - 1) as f32 / 2.0 * (rows.step * by.1 - step as f32);
+    proto.extent = Rect {
+        left: across(rows.across.0),
+        top: (rows.top * by.1 + off).round() as i32,
+        width: across(rows.across.1) - across(rows.across.0),
+        height: down(rows.height),
+    };
+    proto.own.row_cells = Some((across(rows.cells.0), across(rows.cells.1)));
+    list.padding = step - proto.extent.height;
+    list.extent.top = proto.extent.top;
+    list.extent.height = step * rows.count;
 }
 
 /// What a full-screen layout is stretched for: a window of `window` pixels,
@@ -864,14 +939,13 @@ fn in_kotor2_frame(gui: &mut Gui) {
         for inner in &mut control.children {
             walk(inner, by);
         }
-        for inner in (control.proto.as_deref_mut().into_iter()).chain(control.scrollbar.as_deref_mut()) {
+        for inner in
+            (control.proto.as_deref_mut().into_iter()).chain(control.scrollbar.as_deref_mut())
+        {
             walk(inner, by);
         }
     }
-    let by = (
-        KOTOR2_FRAME.0 as f32 / 640.0,
-        KOTOR2_FRAME.1 as f32 / 480.0,
-    );
+    let by = (KOTOR2_FRAME.0 as f32 / 640.0, KOTOR2_FRAME.1 as f32 / 480.0);
     stretched(&mut gui.extent, by);
     for control in &mut gui.controls {
         walk(control, by);
@@ -1960,13 +2034,16 @@ impl Stack {
                         let stretches =
                             name != crate::screens::dialog::LAYOUT && (full_screen(&gui) || popup);
                         let centred = popup && CENTRED.contains(&name);
-                        let pictures = !assets.layout_is_mod(name, source) && !kotor1;
+                        let modded = assets.layout_is_mod(name, source);
+                        let pictures = !modded && !kotor1;
+                        let painted = !modded && kotor1;
                         entry.screen.fit_read(&mut gui, assets, source);
                         entry.stretched = stretches.then(|| Stretched {
                             read: gui.clone(),
                             placed: None,
                             pictures,
                             centred,
+                            painted,
                         });
                         // A layout that is not stretched is drawn at the
                         // size it was read. A stretched one is fitted below,
@@ -1985,6 +2062,14 @@ impl Stack {
             {
                 let mut gui = stretched.read.clone();
                 stretch(&mut gui, placed, stretched.pictures, stretched.centred);
+                if stretched.painted {
+                    let by = placed.stretch_by();
+                    let own = (
+                        by.0 * KOTOR2_FRAME.0 as f32 / 640.0,
+                        by.1 * KOTOR2_FRAME.1 as f32 / 480.0,
+                    );
+                    on_painted_rows(&mut gui, entry.screen.layout(), own);
+                }
                 // A layout that grows to its words (the message box) is
                 // fitted at the size it is drawn, as KOTOR 2's message box
                 // grows after its stretch. Its words wrap to the width they

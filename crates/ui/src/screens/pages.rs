@@ -847,11 +847,18 @@ impl Page for Inventory {
         // KOTOR 1's title names the filter shown, and its one button the
         // filter it shows next.
         if let Some((title, show, names)) = &self.kotor1 {
-            let name = |at: usize| names.get(at % names.len().max(1)).cloned().unwrap_or_default();
+            let name = |at: usize| {
+                names
+                    .get(at % names.len().max(1))
+                    .cloned()
+                    .unwrap_or_default()
+            };
             let at = self.filter.chosen();
             match tag {
                 "LBL_INV" => return text_bytes([title.as_slice(), b" - ", &name(at)].concat()),
-                "BTN_QUESTITEMS" => return text_bytes([show.as_slice(), b" ", &name(at + 1)].concat()),
+                "BTN_QUESTITEMS" => {
+                    return text_bytes([show.as_slice(), b" ", &name(at + 1)].concat());
+                }
                 _ => {}
             }
         }
@@ -921,9 +928,26 @@ impl Page for Inventory {
         if kotor1 == self.kotor1.is_some() {
             return;
         }
-        let word = |strref: u32| textures.text(crate::skin::Source::Campaign, strref).unwrap_or_default();
-        self.kotor1 = kotor1.then(|| (word(32171), word(42359), filter::KOTOR1_NAMES.iter().map(|&strref| word(strref)).collect()));
-        self.filter = Filter::new(if kotor1 { filter::KOTOR1_INVENTORY } else { filter::INVENTORY });
+        let word = |strref: u32| {
+            textures
+                .text(crate::skin::Source::Campaign, strref)
+                .unwrap_or_default()
+        };
+        self.kotor1 = kotor1.then(|| {
+            (
+                word(32171),
+                word(42359),
+                filter::KOTOR1_NAMES
+                    .iter()
+                    .map(|&strref| word(strref))
+                    .collect(),
+            )
+        });
+        self.filter = Filter::new(if kotor1 {
+            filter::KOTOR1_INVENTORY
+        } else {
+            filter::INVENTORY
+        });
         self.anew = true;
     }
 
@@ -1173,13 +1197,7 @@ impl Page for Character {
             "LBL_VITALITY_STAT" => text(vitality(&me)),
             "LBL_DEFENSE_STAT" => text(me.defence.to_string()),
             // KOTOR 1 shows no Force row for a character with no Force points
-            "LBL_FORCE" | "LBL_FORCE_STAT"
-                if me.fp.1 == 0
-                    && vm.session.campaign == Some(vfs::Game::Kotor1)
-                    && crate::draw::kjk_option(&vm.settings, crate::draw::K1_SCREENS) =>
-            {
-                hidden()
-            }
+            "LBL_FORCE" | "LBL_FORCE_STAT" if me.fp.1 == 0 && vm.own_screens => hidden(),
             "LBL_FORCE_STAT" => text(format!("{}/{}", me.fp.0, me.fp.1)),
             "LBL_FORTITUDE_STAT" => text(signed(me.saves[0])),
             "LBL_REFLEX_STAT" => text(signed(me.saves[1])),

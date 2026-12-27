@@ -287,7 +287,7 @@ impl<P: Page> Screen for Tab<P> {
     }
 
     fn fit_read(&mut self, gui: &mut Gui, textures: &mut dyn Textures, _: Source) {
-        crate::screens::fit_item_rows(gui, P::ITEM_LISTS);
+        crate::screens::fit_item_rows(gui, textures, P::ITEM_LISTS);
         self.page.fit_read(gui);
         self.page.read_words(gui, textures);
     }
@@ -307,13 +307,18 @@ impl<P: Page> Screen for Tab<P> {
 /// better. In a taller window they grow with the layout. They are never
 /// taller than the layout's row.
 pub fn line_rows(gui: &mut Gui, textures: &mut dyn Textures, source: Source, tags: &[&str]) {
-    // KOTOR's own layouts paint their rows' places into the background
+    // The rows of KOTOR's own layouts keep the layout's height, or stand on
+    // the places painted for them (`screen::PAINTED`).
     if textures.own_screens() {
         return;
     }
     let physical = gui.extent.height as f32 / textures.sizing().pixel.max(f32::EPSILON);
     let grow = (physical / 600.0 / 1.5).max(1.0) * 1.2;
-    for list in gui.controls.iter_mut().filter(|list| tags.contains(&list.tag.as_str())) {
+    for list in gui
+        .controls
+        .iter_mut()
+        .filter(|list| tags.contains(&list.tag.as_str()))
+    {
         if let Some(proto) = list.proto.as_deref_mut()
             && let Some(line) = crate::paint::line_height(textures, source, proto)
         {

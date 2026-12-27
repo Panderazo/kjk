@@ -211,7 +211,9 @@ impl Screen for MainMenu {
                     _ => continue,
                 };
             }
-            let third = gui.find("BTN_MOVIES").map(|button| button.extent.top + button.extent.height);
+            let third = gui
+                .find("BTN_MOVIES")
+                .map(|button| button.extent.top + button.extent.height);
             let fourth = gui.find("BTN_MUSIC").map(|button| button.extent.top);
             let (Some(third), Some(fourth), Some(fifth)) = (third, fourth, gui.find(FIFTH)) else {
                 return;
@@ -229,7 +231,11 @@ impl Screen for MainMenu {
             sixth.id = crate::screens::next_id(gui);
             sixth.extent.top += pitch;
             gui.controls.push(sixth);
-            let Some(at) = gui.controls.iter().position(|control| control.tag == BACKING) else {
+            let Some(at) = gui
+                .controls
+                .iter()
+                .position(|control| control.tag == BACKING)
+            else {
                 return;
             };
             let whole = gui.controls[at].extent;

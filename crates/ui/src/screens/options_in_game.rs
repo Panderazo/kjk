@@ -114,7 +114,10 @@ impl Page for OptionsInGame {
         crate::screens::copy_below(gui, "BTN_SOUND", INTERFACE);
         // KOTOR 1's own layout has no room under its buttons: the column is
         // spaced evenly down to the description box's bottom.
-        let Some(floor) = gui.find("LB_DESC").map(|desc| desc.extent.top + desc.extent.height) else {
+        let Some(floor) = gui
+            .find("LB_DESC")
+            .map(|desc| desc.extent.top + desc.extent.height)
+        else {
             return;
         };
         let mut column: Vec<&mut fmt_odyssey::gui::Control> = (gui.controls.iter_mut())

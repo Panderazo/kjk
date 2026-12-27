@@ -158,6 +158,10 @@ pub struct Control {
 pub struct Own {
     /// How many times its font's own size the control's words are drawn.
     pub text_size: Option<f32>,
+    /// A list row whose background is painted as two cells, one for the icon
+    /// and one for the words: how wide the icon's cell is, and how far from
+    /// the row's left the words' cell starts. Layout files do not set it.
+    pub row_cells: Option<(i32, i32)>,
     /// The controls whose focus lights this one, by tag.
     pub lit_by: Vec<String>,
     /// Their focus draws this control chosen (`selected`), not focused.

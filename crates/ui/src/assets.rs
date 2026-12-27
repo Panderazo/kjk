@@ -1285,18 +1285,28 @@ impl GuiAssets {
         std::mem::replace(&mut self.overrides, on) != on
     }
 
+    /// Whether KOTOR's campaign is drawn in KOTOR's own layouts and art: the
+    /// option (`draw::K1_SCREENS`) is `on`, or KOTOR 2 is not installed and
+    /// there is no skin to draw it in.
+    pub fn own_with(&self, on: bool) -> bool {
+        self.game == Game::Kotor1 && (on || self.skin.is_none())
+    }
+
     /// Draws KOTOR's campaign in KOTOR's own layouts and art when `on`
-    /// (`draw::K1_SCREENS`). True when what is drawn changed, by this or by
-    /// a change of campaign since: the layouts are then read again.
+    /// (`draw::K1_SCREENS`). or there is no skin (`own_with`). True when what
+    /// is drawn changed, by this or by a change of campaign since: the
+    /// layouts are then read again.
     pub fn set_own_screens(&mut self, on: bool) -> bool {
-        let drawn = on && self.game == Game::Kotor1;
+        let drawn = self.own_with(on);
         self.own.0 = on;
         std::mem::replace(&mut self.own.1, drawn) != drawn
     }
 
     /// The skin, unless KOTOR's own screens are drawn.
     fn skin(&self) -> Option<&Skin> {
-        self.skin.as_ref().filter(|_| !(self.own.0 && self.game == Game::Kotor1))
+        self.skin
+            .as_ref()
+            .filter(|_| !(self.own.0 && self.game == Game::Kotor1))
     }
 
     /// Whether kjk's overrides of KOTOR's layouts are applied.

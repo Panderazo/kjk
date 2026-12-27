@@ -166,10 +166,10 @@ impl Screen for Store {
     fn fit_read(
         &mut self,
         gui: &mut fmt_odyssey::gui::Gui,
-        _: &mut dyn crate::draw::Textures,
+        textures: &mut dyn crate::draw::Textures,
         _: crate::skin::Source,
     ) {
-        crate::screens::fit_item_rows(gui, &[STOCK, CARRIED]);
+        crate::screens::fit_item_rows(gui, textures, &[STOCK, CARRIED]);
     }
 
     fn state(&self, control: &Control, vm: &ViewModel) -> ControlState {

@@ -2000,6 +2000,9 @@ pub struct ViewModel {
     /// (both: the menu asks which, `screens::campaign`).
     #[serde(with = "games")]
     pub campaigns: Vec<vfs::Game>,
+    /// KOTOR's campaign is drawn in KOTOR's own screens now, by the option or
+    /// because KOTOR 2 is not installed (`GuiAssets::own_with`).
+    pub own_screens: bool,
     /// In play, what a save made now would be (its name the area's, no id
     /// or time yet); none where this player cannot save (a guest).
     pub here: Option<SaveView>,
